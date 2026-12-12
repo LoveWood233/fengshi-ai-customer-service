@@ -1,0 +1,309 @@
+{
+  "info": {
+    "name": "网易七鱼 · 会话记录",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "在 Variables 中填写本地值。发送时按 UTF-8 正文签名。日期采用北京时间。"
+  },
+  "variable": [
+    {
+      "key": "appKey",
+      "value": "",
+      "type": "string",
+      "description": "企业 appKey，填写本地值"
+    },
+    {
+      "key": "appSecret",
+      "value": "",
+      "type": "string",
+      "description": "企业 appSecret，仅填本地值"
+    },
+    {
+      "key": "sessionId",
+      "value": "",
+      "type": "string",
+      "description": "会话 ID，按原样输入数字"
+    },
+    {
+      "key": "startDate",
+      "value": "",
+      "type": "string",
+      "description": "北京时间，例如 2026-12-04 或 2026-12-04 09:30"
+    },
+    {
+      "key": "endDate",
+      "value": "",
+      "type": "string",
+      "description": "北京时间，只填日期包含当天全天"
+    },
+    {
+      "key": "recordType",
+      "value": "0",
+      "type": "string",
+      "description": "0 为会话，2 为留言"
+    },
+    {
+      "key": "taskKey",
+      "value": "",
+      "type": "string",
+      "description": "创建导出任务返回的 message"
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "function required(name) {",
+          "    const value = String(pm.variables.get(name) ?? '').trim();",
+          "    if (!value) throw new Error('请在集合 Variables 中填写 ' + name);",
+          "    return value;",
+          "}",
+          "",
+          "function beijingTime(name, endOfDay) {",
+          "    const value = required(name);",
+          "    const match = /^(\\d{4}-\\d{2}-\\d{2})(?:[ T](\\d{2}:\\d{2})(?::(\\d{2}))?)?$/.exec(value);",
+          "    if (!match) throw new Error(name + ' 请使用 YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ss');",
+          "    const time = match[2] ? match[2] + ':' + (match[3] || '00') : (endOfDay ? '23:59:59' : '00:00:00');",
+          "    const local = match[1] + 'T' + time;",
+          "    const ms = Date.parse(local + '+08:00');",
+          "    if (!Number.isFinite(ms) || new Date(ms + 8 * 3600000).toISOString().slice(0, 19) !== local) {",
+          "        throw new Error(name + ' 的日期或时间无效');",
+          "    }",
+          "    return ms + (!match[2] && endOfDay ? 999 : 0);",
+          "}",
+          "",
+          "try {",
+          "    required('appKey');",
+          "    const secret = required('appSecret');",
+          "    const template = pm.request.body.raw;",
+          "    if (template.includes('{{startMs}}') || template.includes('{{endMs}}')) {",
+          "        const start = beijingTime('startDate', false);",
+          "        const end = beijingTime('endDate', true);",
+          "        if (end <= start || end - start > 5 * 86400000) throw new Error('时间范围应大于 0 且最多为 5 天');",
+          "        pm.variables.set('startMs', String(start));",
+          "        pm.variables.set('endMs', String(end));",
+          "    }",
+          "    if (template.includes('{{sessionId}}') && !/^[1-9]\\d*$/.test(required('sessionId'))) {",
+          "        throw new Error('sessionId 应为正整数');",
+          "    }",
+          "    if (template.includes('{{taskKey}}')) required('taskKey');",
+          "    const body = pm.variables.replaceIn(template);",
+          "    JSON.parse(body);",
+          "    const hashes = pm.require('npm:crypto-js@4.2.0');",
+          "    const time = String(Math.floor(Date.now() / 1000));",
+          "    const md5 = hashes.MD5(body).toString();",
+          "    pm.variables.set('time', time);",
+          "    pm.variables.set('checksum', hashes.SHA1(secret + md5 + time).toString());",
+          "} catch (error) {",
+          "    console.error(error.message);",
+          "    pm.execution.skipRequest();",
+          "    throw error;",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "获取单条会话",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json; charset=utf-8"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sessionId\": {{sessionId}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://qiyukf.com/openapi/export/session/one?appKey={{appKey}}&time={{time}}&checksum={{checksum}}",
+          "protocol": "https",
+          "host": [
+            "qiyukf",
+            "com"
+          ],
+          "path": [
+            "openapi",
+            "export",
+            "session",
+            "one"
+          ],
+          "query": [
+            {
+              "key": "appKey",
+              "value": "{{appKey}}"
+            },
+            {
+              "key": "time",
+              "value": "{{time}}"
+            },
+            {
+              "key": "checksum",
+              "value": "{{checksum}}"
+            }
+          ]
+        },
+        "description": "在集合变量中填入 sessionId。"
+      }
+    },
+    {
+      "name": "获取会话消息",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json; charset=utf-8"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sessionId\": {{sessionId}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://qiyukf.com/openapi/export/session/one/message?appKey={{appKey}}&time={{time}}&checksum={{checksum}}",
+          "protocol": "https",
+          "host": [
+            "qiyukf",
+            "com"
+          ],
+          "path": [
+            "openapi",
+            "export",
+            "session",
+            "one",
+            "message"
+          ],
+          "query": [
+            {
+              "key": "appKey",
+              "value": "{{appKey}}"
+            },
+            {
+              "key": "time",
+              "value": "{{time}}"
+            },
+            {
+              "key": "checksum",
+              "value": "{{checksum}}"
+            }
+          ]
+        },
+        "description": "查询全部消息。筛选时可在 Body 增加字符串字段 mTypes，例如 \"1,2\"。"
+      }
+    },
+    {
+      "name": "创建批量导出任务",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json; charset=utf-8"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"start\": {{startMs}},\n  \"end\": {{endMs}},\n  \"type\": {{recordType}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://qiyukf.com/openapi/export/session?appKey={{appKey}}&time={{time}}&checksum={{checksum}}",
+          "protocol": "https",
+          "host": [
+            "qiyukf",
+            "com"
+          ],
+          "path": [
+            "openapi",
+            "export",
+            "session"
+          ],
+          "query": [
+            {
+              "key": "appKey",
+              "value": "{{appKey}}"
+            },
+            {
+              "key": "time",
+              "value": "{{time}}"
+            },
+            {
+              "key": "checksum",
+              "value": "{{checksum}}"
+            }
+          ]
+        },
+        "description": "填写 startDate 和 endDate。发送会在七鱼创建任务，返回的 message 为任务 key。"
+      }
+    },
+    {
+      "name": "查询导出进度",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json; charset=utf-8"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"key\": \"{{taskKey}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://qiyukf.com/openapi/export/session/check?appKey={{appKey}}&time={{time}}&checksum={{checksum}}",
+          "protocol": "https",
+          "host": [
+            "qiyukf",
+            "com"
+          ],
+          "path": [
+            "openapi",
+            "export",
+            "session",
+            "check"
+          ],
+          "query": [
+            {
+              "key": "appKey",
+              "value": "{{appKey}}"
+            },
+            {
+              "key": "time",
+              "value": "{{time}}"
+            },
+            {
+              "key": "checksum",
+              "value": "{{checksum}}"
+            }
+          ]
+        },
+        "description": "填写 taskKey。返回码 14403 表示仍在处理，200 时 message 为下载链接。"
+      }
+    }
+  ]
+}

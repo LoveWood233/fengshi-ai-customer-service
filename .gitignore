@@ -1,0 +1,27 @@
+# 本地凭据与调试配置
+.env
+.env.*
+!.env.example
+qiyu*配置信息*.txt
+*.postman_environment.json
+*.postman_globals.json
+*.pem
+*.key
+
+# 客服消息、数据库和导出文件
+.qiyu/
+*.sqlite*
+*.db
+*.db-*
+*.log
+exports/
+
+# Python 和编辑器
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
