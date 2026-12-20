@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>七鱼 Web SDK 调试 · 丰实 AI 客服</title>
+  <link rel="icon" href="data:,">
+  <style>
+    * { box-sizing:border-box }
+    body { margin:0; color:#18273b; background:#f4f7fa; font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif }
+    header { background:white; border-bottom:1px solid #e1e7ee }
+    main, nav { width:min(960px,92%); margin:auto }
+    nav, .row { display:flex; align-items:center; justify-content:space-between; gap:12px }
+    nav { height:72px }
+    strong { display:flex; align-items:center; gap:10px; font-size:17px }
+    a { color:#21635e; text-decoration:none }
+    a:hover { text-decoration:underline }
+    main { padding:clamp(30px,6vw,72px) 0 }
+    h1 { margin:0; font-size:clamp(24px,4vw,34px); letter-spacing:-.6px }
+    h2 { margin:0; font-size:17px }
+    p { color:#607187; margin:6px 0 0 }
+    .grid { margin-top:28px; display:grid; grid-template-columns:1fr 1fr; gap:18px }
+    section { min-width:0; padding:26px; background:white; border:1px solid #dee6ed; border-radius:16px }
+    #state { padding:4px 12px; border-radius:24px; background:#fff4d7; color:#915808; font-size:13px; white-space:nowrap }
+    #state::before { content:""; display:inline-block; width:7px; height:7px; margin-right:7px; border-radius:50%; background:currentColor }
+    #state.ready { background:#dcf6eb; color:#08664b }
+    #state.failed { background:#ffe9e7; color:#a63729 }
+    label { display:block; font-weight:600; margin:22px 0 7px }
+    small { color:#657589; font-weight:400 }
+    button, input { font:inherit; border:1px solid #ccd7df; border-radius:9px; padding:10px 14px; min-width:0 }
+    button { color:inherit; background:white; cursor:pointer; white-space:nowrap; font-weight:600 }
+    button:enabled:hover { filter:brightness(.94) }
+    button:disabled { cursor:not-allowed; opacity:.5 }
+    input { flex:1 }
+    input::placeholder { font-size:14px; color:#758396 }
+    #open { margin:24px 0 10px; background:#08796b; color:white; border:none; padding:13px; width:100% }
+    #help { font-size:13px }
+    .console { background:#142435; border-color:#142435; color:#f7f9fb }
+    .console button { background:transparent; color:#c1d4e7; font-size:13px; border-color:#425365; padding:4px 10px }
+    #log { font:14px/1.8 Consolas,"Microsoft YaHei",monospace; border-top:1px solid #344559; margin-top:16px; padding-top:14px; height:216px; overflow:auto }
+    #log div { display:flex; gap:14px; margin-bottom:8px; color:#dce8f5 }
+    time { color:#8cabc3 }
+    #log .good { color:#6be0be }
+    #log .error { color:#ffb5a1 }
+    .preview { margin-top:18px; padding-block:18px }
+    .preview button { font-size:14px; padding:7px 12px; color:#096a5e }
+    #sessions { max-height:280px; overflow:auto }
+    #sessions p, #latest { color:#18273b; overflow-wrap:anywhere }
+    #sessions p { padding-top:8px; border-top:1px solid #e1e7ee }
+    .sid { user-select:all; color:#08664b; font-size:16px; font-weight:600 }
+    .session-head { flex-wrap:wrap }
+    #previewBody { white-space:pre-wrap; overflow-wrap:anywhere; max-height:200px; overflow:auto; color:#18273b; background:#f4f7fa; padding:12px; border-radius:8px }
+    footer { margin-top:18px; color:#607187; font-size:13px }
+    @media(max-width:760px) { .grid { grid-template-columns:1fr } section { padding:20px } nav { height:60px } }
+  </style>
+</head>
+<body>
+  <header><nav>
+    <strong><svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+      <rect width="36" height="36" rx="10" fill="#08796b"/>
+      <path d="M9 13a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4h-7l-6 4v-5a4 4 0 0 1-1-3zM14 15h8m-8 4h5" stroke="white" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    </svg>丰实 AI 客服</strong>
+    <a href="https://b.163.com/docs/qiyu/sdks/web/integration" target="_blank" rel="noreferrer">七鱼接入文档 ↗</a>
+  </nav></header>
+  <main>
+    <h1>七鱼 Web SDK 调试</h1>
+    <p>本地页面连接七鱼云端。打开客服窗口可能创建真实会话，请使用测试身份。</p>
+    <div class="grid">
+      <section>
+        <div class="row"><h2>访客端 · 海外版</h2><span role="status" id="state">正在初始化</span></div>
+        <label for="uid">测试访客 UID <small>（可选）</small></label>
+        <div class="row">
+          <input id="uid" placeholder="留空使用默认访客" autocomplete="off" disabled>
+          <button id="apply" disabled>应用</button>
+        </div>
+        <button id="open" disabled>打开客服窗口</button>
+        <p id="help">已关闭自动邀请。填写 UID 后，请先点击「应用」上报测试身份。</p>
+      </section>
+      <section class="console">
+        <div class="row"><h2>事件日志</h2><button id="reload">重新加载</button></div>
+        <div id="log" role="log"></div>
+      </section>
+    </div>
+    <section class="preview">
+      <div class="row session-head">
+        <h2>会话信息</h2>
+        <div class="row">
+          <button id="clearSessions" hidden>清空</button>
+          <button id="querySessions" disabled>查询会话</button>
+        </div>
+      </div>
+      <p><a href="https://b.163.com/docs/qiyu/sdks/web/session-list-h5" target="_blank" rel="noreferrer">平台电商企业专用 ↗</a>　查询时启用云信连接，获取当前访客进行中及近 7 天已结束的会话。</p>
+      <p id="queryStatus" role="status"></p>
+      <p id="latest" hidden></p>
+      <div id="sessions"></div>
+    </section>
+    <section class="preview">
+      <div class="row">
+        <h2>最新未读消息</h2>
+        <button id="togglePreview" aria-controls="previewBody" aria-pressed="false" disabled>显示正文</button>
+      </div>
+      <p id="previewInfo">仅预览 SDK 返回的最后一条未读消息，隐藏时清空。</p>
+      <p id="previewBody" hidden></p>
+    </section>
+    <footer>当前来源　<code id="origin"></code>　·　日志仅在本页显示，不记录消息正文。</footer>
+  </main>
+  <script>
+    const el = id => document.getElementById(id);
+    const state = el('state'), logBox = el('log'), uid = el('uid');
+    const openButton = el('open'), applyButton = el('apply');
+    const previewButton = el('togglePreview'), previewInfo = el('previewInfo'), previewBody = el('previewBody');
+    const hiddenHint = previewInfo.textContent;
+    function renderUnread(data) {
+      previewBody.textContent = '';
+      previewBody.hidden = true;
+      if (previewButton.getAttribute('aria-pressed') !== 'true') {
+        previewInfo.textContent = hiddenHint;
+        return;
+      }
+      if (!data || !(Number(data.total) > 0)) {
+        previewInfo.textContent = '暂无未读消息。聊天窗口内已读的消息可能不会触发通知。';
+        return;
+      }
+      previewInfo.textContent = '未读 ' + data.total + ' 条 · 最新类型 ' + (data.type || '未知');
+      const content = data.message;
+      previewBody.textContent = content == null || content === '' ? 'SDK 未返回正文'
+        : typeof content === 'string' ? content : JSON.stringify(content);
+      previewBody.hidden = false;
+    }
+    function setPreview(visible) {
+      previewButton.setAttribute('aria-pressed', String(visible));
+      previewButton.textContent = visible ? '隐藏并清空' : '显示正文';
+      renderUnread(null);
+      if (visible) {
+        try { renderUnread(ysf('getUnreadMsg')); }
+        catch { previewInfo.textContent = '当前未读消息查询失败，等待新通知。'; }
+      }
+    }
+    previewButton.onclick = () => setPreview(previewButton.getAttribute('aria-pressed') !== 'true');
+    window.addEventListener('pagehide', () => setPreview(false));
+
+    const queryButton = el('querySessions'), clearButton = el('clearSessions');
+    const queryStatus = el('queryStatus'), sessions = el('sessions'), latest = el('latest');
+    let queryVersion = 0, queryTimer, connected = false, listening = false;
+    function clearSessions() {
+      queryVersion++;
+      clearTimeout(queryTimer);
+      sessions.replaceChildren();
+      latest.replaceChildren();
+      latest.hidden = clearButton.hidden = true;
+      queryStatus.textContent = '';
+      queryButton.disabled = openButton.disabled;
+    }
+    clearButton.onclick = clearSessions;
+    window.addEventListener('pagehide', clearSessions);
+    function idLabel(id) {
+      const label = document.createElement('code');
+      label.className = 'sid';
+      if (typeof id === 'number' && !Number.isSafeInteger(id)) {
+        label.textContent = '超出 JS 安全整数范围，请用后端核对';
+      } else {
+        label.textContent = String(id ?? '未返回');
+      }
+      return label;
+    }
+    function showSessions(rows) {
+      sessions.replaceChildren();
+      for (const item of rows) {
+        const status = item.sessionStatus?.status;
+        const stateText = ({200:'连接中', 206:'已关闭'})[status] || '状态未知';
+        const row = document.createElement('p');
+        row.append('会话 ID　', idLabel(item.id), '　' + stateText);
+        if (item.startTime) row.append('　' + new Date(item.startTime).toLocaleString('zh-CN'));
+        if (item.shop?.name) row.append('　' + item.shop.name);
+        if (item.unread != null) row.append('　未读 ' + item.unread);
+        sessions.append(row);
+      }
+    }
+    function onSessionMessage(message) {
+      if (clearButton.hidden || message?.sessionid == null) return;
+      latest.replaceChildren('最新推送的会话 ID　', idLabel(message.sessionid), '　' + (message.type || ''));
+      latest.hidden = false;
+    }
+    queryButton.onclick = () => {
+      const version = ++queryVersion;
+      queryButton.disabled = true;
+      clearButton.hidden = false;
+      sessions.replaceChildren();
+      function finish(text) {
+        if (version !== queryVersion) return;
+        clearTimeout(queryTimer);
+        queryStatus.textContent = text;
+        queryButton.disabled = openButton.disabled;
+      }
+      function query() {
+        if (version !== queryVersion) return;
+        connected = true;
+        clearTimeout(queryTimer);
+        queryStatus.textContent = '正在等待 getConversation 返回会话列表…';
+        queryTimer = setTimeout(() => finish('10 秒内未收到列表回调。请确认平台电商权限、访客身份和网络连接。'), 10000);
+        if (!listening) {
+          try { ysf('onSessionMessage', onSessionMessage); listening = true; }
+          catch { log('未能订阅会话消息。', 'error'); }
+        }
+        try {
+          ysf('getConversation', rows => {
+            if (version !== queryVersion) return;
+            if (!Array.isArray(rows)) return finish('SDK 返回的数据不是会话列表。');
+            showSessions(rows);
+            finish(rows.length ? '已返回 ' + rows.length + ' 条会话，点击 ID 可选中。' : 'SDK 已返回空列表，当前访客没有可显示的会话。');
+          });
+        } catch { finish('会话查询调用失败，请检查 SDK 配置。'); }
+      }
+      if (connected) return query();
+      queryStatus.textContent = '正在设置 connectYunxin…';
+      queryTimer = setTimeout(() => finish('10 秒内未收到配置回调，请检查 SDK 连接。'), 10000);
+      const config = {connectYunxin:true, success:query, error:() => finish('云信连接配置失败。')};
+      if (uid.value.trim()) config.uid = uid.value.trim();
+      try { ysf('config', config); } catch { finish('无法配置云信连接。'); }
+    };
+    el('origin').textContent = location.origin;
+    el('reload').onclick = () => location.reload();
+    function log(message, type = '') {
+      const row = document.createElement('div'), stamp = document.createElement('time');
+      stamp.textContent = new Date().toTimeString().slice(0, 8);
+      row.className = type;
+      row.append(stamp, message);
+      logBox.append(row);
+      logBox.scrollTop = logBox.scrollHeight;
+    }
+    function failed(message) {
+      clearTimeout(deadline);
+      state.textContent = '初始化失败';
+      state.className = 'failed';
+      log(message, 'error');
+      el('help').textContent = '请检查网络和网站 AppKey。如出现 403，请核对七鱼接入域名白名单中的 ' + location.origin + '，然后重新加载。';
+    }
+    uid.oninput = () => {
+      applyButton.disabled = !uid.value.trim();
+      queryButton.disabled = openButton.disabled = !applyButton.disabled;
+      clearSessions();
+    };
+    applyButton.onclick = () => {
+      setPreview(false);
+      uid.disabled = applyButton.disabled = openButton.disabled = queryButton.disabled = true;
+      clearSessions();
+      connected = false;
+      log('正在设置测试访客');
+      const timeout = setTimeout(() => log('设置超时，请重新加载。', 'error'), 12000);
+      function error() {
+        clearTimeout(timeout);
+        log('访客设置失败，请检查身份配置后重试。', 'error');
+        uid.disabled = applyButton.disabled = false;
+      }
+      try {
+        ysf('config', {uid:uid.value.trim(), success() {
+          clearTimeout(timeout);
+          log('测试访客设置成功', 'good');
+          queryButton.disabled = openButton.disabled = false;
+          el('help').textContent = '已应用测试身份。切换访客时请使用独立的浏览器会话。';
+        }, error});
+      } catch { error(); }
+    };
+    openButton.onclick = () => {
+      try {
+        ysf('open');
+        uid.disabled = applyButton.disabled = true;
+        log('已调用 open，请查看客服窗口。');
+        el('help').textContent = '窗口样式由七鱼后台控制。若未显示，请检查浏览器弹窗设置。';
+      } catch { log('窗口调用失败，请重新加载。', 'error'); }
+    };
+    const deadline = setTimeout(() => failed('等待 onready 超时。'), 20000);
+    if (location.protocol === 'file:') {
+      failed('请运行 python qiyu_web_debug.py，通过本地 HTTP 地址访问。');
+    } else {
+      log('正在加载七鱼脚本');
+      const script = document.createElement('script');
+      // 对应七鱼官方 Web SDK 的 overseas 环境。企业 AppKey 按接入区域识别。
+      const sdkOrigin = 'https://servehub.aiconn.com';
+      script.src = sdkOrigin + '/script/__QIYU_APP_KEY__.js?sessionInvite=false&hidden=1';
+      script.onerror = () => failed('七鱼脚本加载失败。');
+      script.onload = () => {
+        log('脚本已加载');
+        if (typeof window.ysf !== 'function') return failed('未检测到七鱼 SDK。');
+        ysf('onready', () => {
+          clearTimeout(deadline);
+          state.textContent = 'SDK 已初始化';
+          state.className = 'ready';
+          log('海外版 SDK 已初始化 · ' + new URL(sdkOrigin).hostname, 'good');
+          uid.disabled = openButton.disabled = queryButton.disabled = false;
+          previewButton.disabled = false;
+          ysf('onunread', data => {
+            log('未读消息数 ' + (data?.total ?? 0));
+            renderUnread(data);
+          });
+        });
+      };
+      document.body.append(script);
+    }
+  </script>
+</body>
+</html>

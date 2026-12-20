@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>丰实客服 · 员工工作台演示</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/panel.css">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/qiyu-staff.js"></script>
+  <script defer src="/panel.js"></script>
+  <script defer src="/demo.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap top">
+      <div class="brand">
+        <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <rect width="32" height="32" rx="9" fill="#5050dd"/>
+          <path d="M8 9h16M8 15h12M8 21h6l-4 4" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M22 17q0 5-5 5 5 0 5 5 0-5 5-5-5 0-5-5" fill="white"/>
+        </svg>
+        丰实客服 <span class="separator"></span><span class="subtitle">员工工作台</span>
+      </div>
+      <div class="info"><span class="demo">本地演示</span><span class="staff">坐席 901</span></div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="intro">
+      <div><h1>会话接待</h1><p>可模拟访客进线、客服发起和双向消息。数据均为虚构，不会对外发送。</p></div>
+      <div class="status"><i></i><span id="status">正在加载</span></div>
+    </div>
+    <div class="workspace">
+      <iframe id="toolbar" title="模拟七鱼员工工具条" class="card"></iframe>
+      <aside id="customer" class="card" aria-label="客户信息与服务历史"></aside>
+    </div>
+    <details class="card events">
+      <summary><b>事件追踪</b><span id="last" aria-live="polite">等待工具条事件</span><span class="chevron">⌄</span></summary>
+      <ol id="log"></ol>
+    </details>
+  </main>
+</body>
+</html>

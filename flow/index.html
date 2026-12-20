@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>丰实客服 · 会话联调台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<script defer src="/staff/qiyu-staff.js"></script>
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header><div class="wrap bar"><div class="brand">
+<svg width="33" height="33" viewBox="0 0 32 32" aria-hidden="true">
+<rect width="32" height="32" rx="9" fill="#4b50d5"/>
+<path d="M7 9h18v12h-9l-5 4v-4H7Zm5 4h8m-8 4h5" stroke="#fff" stroke-linejoin="round" stroke-linecap="round" fill="none" stroke-width="1.8"/>
+</svg>丰实客服<span>开发调试</span></div><span class="badge">本机测试环境</span></div></header>
+<main class="wrap">
+<div class="title"><div><h1>会话联调台</h1><p>来信只保存在本机。选择 Mia 可联查海外测试名片，聊天内容不会发往七鱼。</p></div>
+<span id="state" role="status">等待模拟来信</span></div>
+<div class="grid">
+<iframe id="desk" src="/sdk.html" title="模拟客服 SDK"></iframe>
+<div class="right">
+<section><div class="line"><h2>当前会话</h2><span class="local">模拟 SDK</span></div>
+<dl><dt>会话 ID</dt><dd id="sid">—</dd><dt>消息 ID</dt><dd id="mid">—</dd>
+<dt>识别语言</dt><dd id="lang">—</dd></dl>
+<div class="result"><b id="engine">中文译文</b><p id="zh">收到客户消息后自动识别并翻译。</p></div>
+</section>
+<section><div class="line"><h2>客户资料</h2><span class="local" id="source">尚未查询</span></div>
+<dl><dt>访客名称</dt><dd id="name">—</dd><dt>企业 UID</dt><dd id="uid">—</dd>
+<dt>历史服务</dt><dd id="history">—</dd></dl>
+<div id="codes" class="quiet">等待关联访客。</div></section>
+<section><div class="line"><h2>用户订单</h2><span class="local">模拟订单平台</span></div><div id="orders">等待查询。</div></section>
+</div></div>
+<section class="trace"><div class="line"><h2>运行记录</h2><span class="quiet">只记录步骤和编号</span></div>
+<ol id="log" aria-live="polite"></ol></section>
+</main></body></html>

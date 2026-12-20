@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>丰实客服 · 独立工作台演示</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/desk.css">
+  <script defer src="/extension/samples.js"></script>
+  <script defer src="/desk.js"></script>
+  <script defer src="/preview.js"></script>
+</head>
+<body class="standalone">
+  <header class="top">
+    <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="9" fill="#5151da"/>
+      <path d="M8 10h16v11h-9l-5 4v-4H8Zm4 4h8m-8 3.5h5" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" fill="none"/>
+    </svg>
+    <h1>丰实客服</h1><span class="mode">独立工作台</span>
+    <span class="demo">本地演示</span>
+  </header>
+  <main>
+    <nav aria-label="选择客户">
+      <h2>接待中 <span id="count"></span></h2>
+      <div class="create"><button id="new-in">模拟新会话</button><button id="new-out">主动发起</button></div>
+      <div id="customers"></div>
+    </nav>
+    <div id="conversation"></div>
+  </main>
+  <template id="chat">
+    <section>
+      <div class="chat-head">
+        <div class="identity"><h2></h2><span class="language"></span><span class="number"></span></div>
+        <button id="incoming" type="button">模拟客户来信</button>
+      </div>
+      <div class="stream" role="log" aria-label="聊天记录"></div>
+      <div class="compose">
+        <textarea maxlength="2000" id="editor" aria-label="客服草稿" placeholder="输入回复，确认后点击发送"></textarea>
+        <div class="tools">
+          <button id="example" type="button">试用中文草稿</button>
+          <span class="local">仅本页可见</span>
+          <button id="send" type="button" disabled>发送
+            <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+              <path d="M2 9 18 2l-7 16-2-7Zm7 2 9-9" stroke="currentColor" stroke-linejoin="round" stroke-width="1.6" fill="none"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </section>
+  </template>
+</body>
+</html>

@@ -1,0 +1,5 @@
+# Optional offline translation dependencies, tested with Python 3.13.
+numpy==2.5.5
+onnxruntime==1.32.0
+sentencepiece==0.2.3
+lingua-language-detector==2.2.0

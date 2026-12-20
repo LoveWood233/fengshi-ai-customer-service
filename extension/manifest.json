@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "丰实助手 · 七鱼客服",
+  "description": "在指定客服工作台翻译来信和草稿，提供三条双语建议，由客服核对后发送。",
+  "version": "0.1.0",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "scripting", "sidePanel", "storage"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": {"service_worker": "worker.js"},
+  "action": {"default_title": "为当前工作台启用丰实助手"},
+  "side_panel": {"default_path": "panel.html"}
+}

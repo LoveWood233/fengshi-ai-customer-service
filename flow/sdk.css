@@ -1,0 +1,37 @@
+* {box-sizing:border-box}
+body {height:100dvh; margin:0; background:white; color:#20283f; display:flex; flex-direction:column; font:14px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif; --line:#e3e8f2; --accent:#4b50d5}
+header,.actions,.meta {display:flex; align-items:center; gap:10px}
+header,.actions {justify-content:space-between}
+header {padding:15px 20px; border-bottom:1px solid var(--line)}
+h1 {font-size:17px; margin:0}
+button,select,textarea {font:inherit; color:inherit; border:1px solid #d9dfec; border-radius:8px; background:white}
+button,select {font-size:13px; padding:7px 12px; cursor:pointer; white-space:nowrap}
+button:hover,select:hover {border-color:var(--accent)}
+button:disabled {opacity:.55; cursor:default}
+:focus-visible {outline:2px solid #898cf2; outline-offset:1px}
+#session {display:flex; flex-direction:column; min-height:0; flex:1}
+#status {font-size:12px; padding:9px 20px; color:#626d86; font-variant-numeric:tabular-nums}
+#stream {background:#f5f7fc; overflow-y:auto; flex:1; min-height:0; padding:0 20px; scrollbar-width:thin}
+#empty:not([hidden]) {min-height:100%; display:grid; place-items:center; align-content:center; gap:6px; padding:12px; text-align:center}
+#empty b {margin-top:6px; font-size:15px}
+#empty span,time {font-size:12px; color:#717c93}
+article {display:flex; align-items:start; margin:18px 0; gap:10px}
+.avatar {background:#e1e5ff; color:#454bb8; border-radius:50%; display:grid; place-items:center; width:34px; height:34px; flex:none; font-weight:650}
+.item {max-width:85%; min-width:0}
+.meta {font-size:13px; color:#576480; margin-bottom:5px}
+.bubble {background:white; border:1px solid var(--line); border-radius:3px 13px 13px; padding:10px 13px; overflow-wrap:anywhere}
+.message-text {white-space:pre-wrap; font-size:15px}
+.archive {font-size:13px; color:#36538c; white-space:pre-wrap; padding-top:7px; margin-top:7px; border-top:1px solid #dce5f3}
+form {padding:14px 20px 18px; border-top:1px solid var(--line)}
+label {font-weight:600; font-size:13px}
+textarea {display:block; resize:none; width:100%; padding:9px 11px; margin:7px 0 12px}
+#receive {background:var(--accent); color:white; border-color:transparent; padding-inline:19px}
+#receive:enabled:hover {background:#383db9}
+#error {font-size:12px; color:#af3939}
+@media(max-width:400px),(max-height:490px) {
+  header,form {padding:10px 12px}
+  h1 {font-size:15px}
+  #stream,#status {padding-inline:12px}
+  textarea {height:62px}
+  button,select {padding:6px 8px}
+}

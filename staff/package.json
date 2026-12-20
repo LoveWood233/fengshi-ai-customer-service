@@ -1,0 +1,21 @@
+{
+  "name": "@fengshi/qiyu-staff",
+  "version": "1.0.0",
+  "private": true,
+  "description": "七鱼员工工作台会话事件、客户档案与服务记录侧栏",
+  "license": "UNLICENSED",
+  "main": "./index.cjs",
+  "module": "./index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs",
+      "require": "./index.cjs"
+    },
+    "./panel.css": "./panel.css",
+    "./qiyu-staff.js": "./qiyu-staff.js",
+    "./panel.js": "./panel.js"
+  },
+  "files": ["qiyu-staff.js", "panel.js", "panel.css", "index.d.ts", "index.cjs", "index.mjs"]
+}

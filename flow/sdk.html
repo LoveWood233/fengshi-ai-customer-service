@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>模拟客户来信</title>
+  <link rel="stylesheet" href="/sdk.css">
+  <script defer src="/extension/samples.js"></script>
+  <script defer src="/extension/settings.js"></script>
+  <script defer src="/extension/adapter.js"></script>
+  <script defer src="/sdk.js"></script>
+</head>
+<body>
+  <header>
+    <h1>模拟客户来信</h1>
+    <select id="profile" aria-label="模拟客户">
+      <option value="1">英语 · Mia</option>
+      <option value="2">日语 · 小森</option>
+      <option value="3">越南语 · Linh</option>
+    </select>
+  </header>
+  <section id="session">
+    <div id="status">等待首条消息</div>
+    <div id="stream" role="log" aria-label="收到的消息">
+      <div id="empty">
+        <svg aria-hidden="true" width="48" height="48" viewBox="0 0 48 48" fill="none">
+          <rect width="48" height="48" rx="15" fill="#e9ebff"/>
+          <path d="M13 15h22v16H22l-6 5v-5h-3zM19 21h10m-10 5h6" stroke="#4b50d5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <b>还没有收到消息</b>
+        <span>点击下方「模拟来信」创建会话</span>
+      </div>
+      <div id="rows"></div>
+    </div>
+    <form id="composer">
+      <label for="editor">客户消息</label>
+      <textarea id="editor" dir="auto" rows="3" maxlength="600" placeholder="输入测试文本" required></textarea>
+      <div class="actions">
+        <button id="new" type="button">新建会话</button>
+        <span id="error" role="alert"></span>
+        <button id="receive" type="submit">模拟来信</button>
+      </div>
+    </form>
+  </section>
+</body>
+</html>

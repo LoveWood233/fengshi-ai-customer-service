@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>员工工具条模拟器</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/toolbar.js"></script>
+</head>
+<body class="toolbar">
+  <div class="actions">
+    <h2>当前会话</h2>
+    <div class="buttons">
+      <button id="incoming">模拟新会话</button>
+      <button class="primary" id="create">＋ 主动创建</button>
+    </div>
+  </div>
+  <div id="tabs" aria-label="切换客户"></div>
+  <div class="topic"><span id="topic"></span><button id="close">结束会话</button></div>
+  <section id="stream" role="log" aria-label="模拟聊天内容"></section>
+  <div class="composer">
+    <textarea aria-label="员工消息" id="message" placeholder="输入员工消息，按 Enter 发送" maxlength="1200"></textarea>
+    <div class="buttons">
+      <button id="reply">模拟访客回复</button>
+      <button id="send" class="primary" disabled>发送 <span aria-hidden="true">↵</span></button>
+    </div>
+  </div>
+</body>
+</html>

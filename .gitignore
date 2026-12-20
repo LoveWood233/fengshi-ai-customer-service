@@ -16,7 +16,13 @@ qiyu*配置信息*.txt
 *.log
 exports/
 
-# Python 和编辑器
+# 本机构建的员工端分发包
+/dist/fengshi-qiyu-staff-*.tgz
+/dist/fengshi-qiyu-staff-*.zip
+/dist/fengshi-assistant-*.zip
+
+# Python、Node.js 和编辑器
+node_modules/
 __pycache__/
 *.py[cod]
 .venv/
