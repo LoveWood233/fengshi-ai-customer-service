@@ -1,4 +1,5 @@
-// 发布前替换为已核实的工作台页面、DOM 选择器和企业网关，不要在这里放令牌或密钥。
+// 仅用于模拟页及另行接入的企业工作台。海外员工端由 core.js 单独匹配并强制只读。
+// 不要在这里放令牌或密钥。
 globalThis.FS_SETTINGS = {
   gateway: null, // 企业服务器 HTTPS 来源，如 https://support.example.com
   history: false, // 接通 StaffService 后才打开

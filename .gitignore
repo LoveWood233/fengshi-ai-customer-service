@@ -3,6 +3,20 @@
 .env.*
 !.env.example
 qiyu*配置信息*.txt
+/app配置*.txt
+/*备忘*.txt
+/SSH隧道*.bat
+*密码*.txt
+*密码*.md
+*密码*.doc*
+*密码*.xls*
+*密钥*.txt
+*密钥*.md
+*.pfx
+*.p12
+*.local.env
+credentials.json
+secrets.json
 *.postman_environment.json
 *.postman_globals.json
 *.pem
@@ -15,11 +29,15 @@ qiyu*配置信息*.txt
 *.db-*
 *.log
 exports/
+/会话历史/
+/对接文档/
+qiyu-history-????????-??????-*/
 
 # 本机构建的员工端分发包
 /dist/fengshi-qiyu-staff-*.tgz
 /dist/fengshi-qiyu-staff-*.zip
 /dist/fengshi-assistant-*.zip
+/dist/fengshi-assistant-*/
 
 # Python、Node.js 和编辑器
 node_modules/

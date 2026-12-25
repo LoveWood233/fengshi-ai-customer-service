@@ -22,8 +22,10 @@
     port.onDisconnect.addListener(release);
     port.onMessage.addListener(cmd => {
       if (active !== connection) return;
-      if (cmd.type === 'start' && !desk && cmd.config.url === location.origin + location.pathname) {
-        desk = FSAdapter.connect(cmd.config, msg => port.postMessage(msg));
+      const url = location.protocol === 'file:' ? location.href : location.origin + location.pathname;
+      if (cmd.type === 'start' && !desk && cmd.config.url === url) {
+        const adapter = cmd.config.readOnly ? FSLive : FSAdapter;
+        desk = adapter.connect(cmd.config, msg => port.postMessage(msg));
       } else if (desk && cmd.seq) {
         try { port.postMessage({reply:cmd.seq,result:desk.dispatch(cmd)}); }
         catch { port.postMessage({reply:cmd.seq,result:{error:'操作失败，请检查工作台界面。'}}); }

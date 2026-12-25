@@ -1,9 +1,13 @@
 'use strict';
 const root = document.querySelector('#fs-panel');
-let epoch = 0, mounted, selected, win, key, page, guard;
-function stop(message = '请在工作台标签页点击丰实助手图标。') {
+const fileHelp = '请在扩展详情中允许访问文件网址，或在项目目录运行 python -B qiyu_offline.py --serve 后打开终端给出的本机地址。';
+const connecting = '正在连接当前工作台…';
+const grantHelp = '请在当前工作台标签页点击浏览器工具栏中的「丰实助手」图标，授予本页访问权限。';
+let epoch = 0, mounted, selected, win, key, page, guard, standby, changedWhileReading;
+function stop(message = grantHelp, idle = null) {
   epoch++;
   selected = page = null;
+  standby = idle;
   mounted?.();
   mounted = null;
   guard?.close();
@@ -12,6 +16,49 @@ function stop(message = '请在工作台标签页点击丰实助手图标。') {
   hint.className = 'notice';
   hint.textContent = message;
   root.replaceChildren(hint);
+  if (message === connecting) return;
+  if (win != null && chrome.tabs.query) {
+    const retry = document.createElement('button');
+    retry.className = 'solid idle-retry';
+    retry.textContent = '连接当前页';
+    const run = epoch;
+    retry.onclick = async () => {
+      if (run !== epoch) return;
+      retry.disabled = true;
+      try {
+        const tabs = await chrome.tabs.query({active:true,windowId:win});
+        if (run !== epoch) return;
+        if (tabs.length !== 1 || tabs[0].id == null) return stop();
+        await start({tabId:tabs[0].id,time:Date.now()});
+      } catch {
+        if (run === epoch) stop();
+      }
+    };
+    root.append(retry);
+  }
+  if (globalThis.FSTranslation) {
+    const settings = document.createElement('button');
+    settings.className = 'primary idle-settings';
+    settings.textContent = '翻译设置';
+    settings.onclick = FSTranslation.open;
+    root.append(settings);
+  }
+  if (chrome.runtime?.getManifest) {
+    const version = document.createElement('small');
+    version.className = 'muted idle-version';
+    version.textContent = '丰实助手 ' + chrome.runtime.getManifest().version;
+    root.append(version);
+  }
+}
+// 尚未连接时只跟踪提示所属的标签页。登录页不注入，切换标签时不沿用旧提示或授权。
+function showRoute(tabId,url) {
+  const origin = FSCore.tenantOrigin(url);
+  if (!origin) return stop('请打开七鱼员工端的「当前会话」或本地演示页，再连接当前页。',{tabId});
+  const location = new URL(url);
+  const hint = /^\/login\/?$/.test(location.pathname)
+    ? '当前是七鱼登录页。登录后打开「当前会话」，再点击「连接当前页」。'
+    : '已识别七鱼站点。请先进入「当前会话」页面（/chat/），再连接当前页。';
+  stop(hint,{tabId});
 }
 function watchFrame(tabId, documentId, valid) {
   const port = chrome.tabs.connect(tabId,{documentId,name:'guard'});
@@ -52,7 +99,9 @@ function connect(tabId, documentId, config, notify, valid, watch) {
   port.onMessage.addListener(async msg => {
     if (!valid() || closed) return;
     if (watch && (!(await watch.check()) || !valid() || closed)) return;
-    if (msg.type === 'snapshot') {
+    if (msg.type === 'bubbleTranslate' || msg.type === 'bubbleCancel') {
+      if (config.readOnly) notify(msg);
+    } else if (msg.type === 'snapshot') {
       clearTimeout(watchdog);
       notify(msg);
     } else if (msg.reply) {
@@ -65,7 +114,9 @@ function connect(tabId, documentId, config, notify, valid, watch) {
     if (!closed && valid()) stop('工作台连接已断开，请重新点击扩展图标。');
   });
   const begin = () => {
-    if (valid() && !closed) port.postMessage({type:'start',config:{url:config.url,selectors:config.selectors}});
+    if (valid() && !closed) port.postMessage({type:'start',config:{
+      url:config.url, selectors:config.selectors, readOnly:!!config.readOnly
+    }});
   };
   if (watch) watch.check().then(ok => { if (ok) begin(); });
   else begin();
@@ -91,27 +142,55 @@ function connect(tabId, documentId, config, notify, valid, watch) {
 }
 async function start(request) {
   if (!request || Date.now() - request.time > 12000) return;
-  stop('正在连接当前工作台…');
+  stop(connecting);
   const run = epoch, valid = () => run === epoch;
   selected = request.tabId;
   const tabId = selected;
+  changedWhileReading = false;
   try {
-    const tab = await chrome.tabs.get(tabId);
+    let tab = await chrome.tabs.get(tabId);
     if (!valid()) return;
+    if (changedWhileReading) {
+      const initial = FSCore.tenantOrigin(tab.url);
+      if (!initial) return stop();
+      changedWhileReading = false;
+      tab = await chrome.tabs.get(tabId);
+      if (!valid()) return;
+      if (changedWhileReading || FSCore.tenantOrigin(tab.url) !== initial) return stop();
+    }
     if (!tab.active || tab.windowId !== win) return stop();
+    if (!tab.url) return stop(grantHelp + '若打开的是本地文件，' + fileHelp,{tabId});
     const config = FSCore.workspace(tab.url,FS_SETTINGS);
-    if (!config) return stop('此网址尚未配置。请在指定的七鱼工作台或本地演示页启用。');
+    const origin = FSCore.tenantOrigin(tab.url);
+    if (request.origin && request.origin !== origin) return stop();
+    // 点击时正在加载的会话页，等同一标签页的同一租户加载完成再绑定。
+    if (origin && tab.status === 'loading' && (config ||
+        (FSCore.tenantOrigin(tab.pendingUrl) === origin && FSCore.workspace(tab.pendingUrl,FS_SETTINGS)))) {
+      return stop('七鱼工作台正在加载。加载完成后若未连接，请点击「连接当前页」。',
+        {tabId,origin,time:request.time});
+    }
+    if (!config) return showRoute(tabId,tab.url);
     page = config.page;
+    if (page.startsWith('file:') && chrome.extension?.isAllowedFileSchemeAccess) {
+      const allowed = await chrome.extension.isAllowedFileSchemeAccess();
+      if (!valid()) return;
+      if (!allowed) return stop(fileHelp);
+    }
     // 探测只返回是否匹配，不收集其他 frame 的 URL 或正文。
     const results = await chrome.scripting.executeScript({
       target:{tabId,allFrames:!!config.frame},
-      func:(expected, nested, demoPage) => {
+      func:(expected, nested, demoPage, offline, employee) => {
+        if (offline) {
+          return window === window.top && location.href === expected &&
+            document.body?.dataset.qiyuOffline === '1' && !!document.querySelector('.m-kefu-chat');
+        }
+        if (employee && (location.hash || location.username || location.password)) return false;
         const url = location.origin + location.pathname;
         if (window === window.top && demoPage === url && location.origin === 'http://127.0.0.1:8767')
           document.dispatchEvent(new Event('fs-extension-activate'));
         return url === expected && (nested ? window !== window.top && window.parent === window.top : window === window.top);
       },
-      args:[config.url,!!config.frame,config.demo ? config.page : null]
+      args:[config.url,!!config.frame,config.demo ? config.page : null,!!config.offline,!!config.readOnly]
     });
     if (!valid()) return;
     const targets = results.filter(x=>x.result && x.documentId);
@@ -133,11 +212,14 @@ async function start(request) {
       });
       if (!valid() || !await watch.check() || !valid()) return;
     }
-    await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},files:['adapter.js','content.js']});
+    const files = config.readOnly ? ['device.js','bubbles.js','live.js','content.js'] : ['adapter.js','content.js'];
+    await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},files});
     if (!valid()) return;
-    mounted = FSPanel.mount(root,config,notify=>connect(tabId,documentId,config,notify,valid,guard),stop);
+    const view = config.readOnly ? FSReadonly : FSPanel;
+    mounted = view.mount(root,config.readOnly ? {...config,bubbles:true} : config,
+      notify=>connect(tabId,documentId,config,notify,valid,guard),stop);
   } catch {
-    if (valid()) stop('无法访问工作台，请确认页面已加载并检查扩展的网站访问权限。');
+    if (valid()) stop(page?.startsWith('file:') ? fileHelp : '无法访问工作台，请确认页面已加载并检查扩展的网站访问权限。');
   }
 }
 async function init() {
@@ -149,16 +231,34 @@ async function init() {
     if (!item || item.time <= last) return;
     last = item.time;
     chrome.storage.session.remove(key);
+    if (item.sourceWindow != null) win = item.sourceWindow;
     start(item);
   };
   chrome.storage.onChanged.addListener((changes,area) => {
     if (area === 'session') consume(changes[key]?.newValue);
   });
   chrome.tabs.onActivated.addListener(info => {
-    if (info.windowId === win && selected != null && info.tabId !== selected) stop();
+    if (info.windowId === win && info.tabId !== (selected ?? standby?.tabId)) stop();
   });
-  chrome.tabs.onRemoved.addListener(id => { if (id === selected) stop(); });
-  chrome.tabs.onUpdated.addListener((id,info)=>{
+  chrome.tabs.onRemoved.addListener(id => { if (id === (selected ?? standby?.tabId)) stop(); });
+  chrome.tabs.onUpdated.addListener((id,info,tab)=>{
+    if (id === standby?.tabId) {
+      if (!info.url && info.status !== 'complete') return;
+      const url = info.url || tab?.url;
+      if (!url) return stop();
+      const config = FSCore.workspace(url,FS_SETTINGS);
+      if (standby.origin && FSCore.tenantOrigin(url) === standby.origin && config &&
+          Date.now() - standby.time <= 12000) {
+        if (info.status !== 'complete' && tab?.status === 'loading') return;
+        return start({tabId:id,time:standby.time,origin:standby.origin});
+      }
+      if (!config) return showRoute(id,url);
+      return stop('已识别工作台。点击「连接当前页」开始辅助。',{tabId:id});
+    }
+    if (id === selected && page == null && (info.url || info.status)) {
+      changedWhileReading = true;
+      return;
+    }
     if (id === selected && (info.status === 'loading' ||
         (info.url && FSCore.workspace(info.url,FS_SETTINGS)?.page !== page))) stop();
   });

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>丰实客服 · 员工端只读演示</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/extension/panel.css">
+  <link rel="stylesheet" href="/staff.css">
+  <script defer src="/extension/device.js"></script>
+  <script defer src="/extension/local-ai.js"></script>
+  <script defer src="/extension/live.js"></script>
+  <script defer src="/extension/readonly.js"></script>
+  <script defer src="/staff.js"></script>
+</head>
+<body class="staff-demo">
+  <div id="fixture">
+    <div class="desk-title">
+      <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="9" fill="#5356d6"/>
+        <path d="M8 10h16v11h-9l-5 4v-4H8Zm4 4h8m-8 3.5h5" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" fill="none"/>
+      </svg>
+      <h1>丰实客服</h1>
+      <span class="desk-subtitle">员工工作台</span>
+      <span class="desk-badge">本地演示</span>
+    </div>
+    <div class="m-kefu-chat">
+      <section class="m-chat-session" aria-label="选择示例会话">
+        <h2>示例会话</h2>
+        <button type="button" class="m-session-card z-crt" data-case="en" data-id="900000000000000001" aria-pressed="true">
+          <span class="avatar" aria-hidden="true">M</span>
+          <span><strong>Mia</strong><small>英语</small></span>
+        </button>
+        <button type="button" class="m-session-card" data-case="ja" data-id="900000000000000002" aria-pressed="false">
+          <span class="avatar" aria-hidden="true">小</span>
+          <span><strong>小森</strong><small>日语</small></span>
+        </button>
+        <button type="button" class="m-session-card" data-case="vi" data-id="900000000000000003" aria-pressed="false">
+          <span class="avatar" aria-hidden="true">L</span>
+          <span><strong>Linh</strong><small>越南语</small></span>
+        </button>
+        <button type="button" class="m-session-card" data-case="empty" aria-pressed="false">
+          <span class="avatar" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+              <path d="M4 4h16v13H10l-5 4v-4H4z"/>
+            </svg>
+          </span>
+          <span><strong>无会话</strong><small>查看空状态</small></span>
+        </button>
+      </section>
+      <section class="m-chat-layout" aria-label="当前会话">
+        <div class="m-chat-pannel">
+          <div class="chat-heading">
+            <h2 class="case-en">Mia</h2>
+            <h2 class="case-ja">小森</h2>
+            <h2 class="case-vi">Linh</h2>
+            <span>模拟访客</span>
+          </div>
+          <div class="m-chat-pannel-list">
+            <div class="m-chat-pannel-list-scroll" role="log" aria-label="客户来信">
+              <div class="m-ct-message" data-message-id="demo-staff">
+                <div class="msg msg-richtext msg-right">
+                  <div class="msg-bubble"><div class="m-cnt" dir="auto"></div></div>
+                </div>
+                <div class="msg-footer"><span class="time">10:25</span></div>
+              </div>
+              <div class="m-ct-message" data-message-id="demo-customer">
+                <div class="msg msg-text msg-left">
+                  <div class="msg-bubble">
+                    <p dir="auto"><span class="msg-text-content"></span></p>
+                    <div class="msg-left-right"></div><div class="msg-action" hidden>复制 引用</div>
+                  </div>
+                </div>
+                <div class="msg-footer"><span class="time">10:26</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="read-only-note">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3 4 6v5c0 5 3 8 8 10 5-2 8-5 8-10V6zM9 12l2 2 4-4"/>
+            </svg>
+            只读演示，切换访客可查看不同语言的回复建议。
+          </div>
+        </div>
+      </section>
+      <section class="m-chat-empty" hidden>
+        <svg width="52" height="52" viewBox="0 0 52 52" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 8h28a5 5 0 0 1 5 5v20a5 5 0 0 1-5 5H26L14 46v-8h-2a5 5 0 0 1-5-5V13a5 5 0 0 1 5-5Z"/>
+          <path d="M17 20h18m-18 7h11"/>
+        </svg>
+        <h2>当前没有会话</h2>
+        <p>选择一位模拟访客查看来信。</p>
+      </section>
+    </div>
+  </div>
+  <aside id="fs-panel" aria-label="丰实助手"></aside>
+</body>
+</html>

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'">
+  <title>七鱼员工端 · 离线调试台</title>
+  <link rel="icon" href="data:,">
+  <!--OFFLINE_STYLES-->
+</head>
+<body class="offline" data-qiyu-offline="1">
+  <svg class="symbols" aria-hidden="true">
+    <symbol id="chat" viewBox="0 0 24 24"><path d="M4 4h16v13H9l-5 4zM8 9h8m-8 4h5"/></symbol>
+    <symbol id="mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></symbol>
+    <symbol id="history" viewBox="0 0 24 24"><path d="M4 10a8.5 8.5 0 1 1 1 7m-2-12 1 5 5-1m3-1v5l3 2"/></symbol>
+    <symbol id="icon-reset" viewBox="0 0 24 24"><path d="M4 8a9 9 0 0 1 15 0m-4 0h5V3M20 16a9 9 0 0 1-15 0m4 0H4v5"/></symbol>
+    <symbol id="icon-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 5 2c-1.6 1-2 1.5-2 3m0 3h.01"/></symbol>
+    <symbol id="offline" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8m-4-3v3m-4-10 3 3 5-6"/></symbol>
+    <symbol id="add" viewBox="0 0 24 24"><path d="M4 4h16v13H9l-5 4zm8 3.5v6m-3-3h6"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.6"/><path d="m15 15 6 6"/></symbol>
+  </svg>
+  <div id="workbench">
+    <div class="topbar">
+      <div class="wordmark"><span><svg><use href="#chat"/></svg></span>七鱼员工端</div>
+      <strong class="page-title">当前会话</strong>
+      <div class="offline-flag"><svg><use href="#offline"/></svg>离线调试</div>
+      <span class="no-seat">模拟会话 · 不占用坐席</span>
+      <div class="account">
+        <label class="presence"><span class="dot"></span>
+          <select id="status" aria-label="模拟坐席状态">
+            <option>在线</option><option>小休</option><option selected>挂起</option>
+          </select>
+        </label>
+        本地坐席<span class="avatar agent">林</span>
+      </div>
+    </div>
+    <aside class="rail" aria-label="会话导航">
+      <div class="rail-title">会话管理</div>
+      <button data-filter="all"><svg><use href="#chat"/></svg>当前会话</button>
+      <button data-filter="pending"><svg><use href="#mail"/></svg>未读消息<span id="badge"></span></button>
+      <button data-filter="closed"><svg><use href="#history"/></svg>已结束</button>
+      <div class="rail-gap"></div>
+      <button id="reset"><svg><use href="#icon-reset"/></svg>重置样本</button>
+      <button id="help"><svg><use href="#icon-help"/></svg>调试说明</button>
+    </aside>
+    <div class="m-kefu-chat">
+      <section class="m-chat-session" aria-label="会话列表">
+        <div class="list-heading"><h2 id="list-title">当前会话</h2><span id="count"></span></div>
+        <label class="search"><svg><use href="#search"/></svg><input type="search" aria-label="搜索会话" placeholder="访客、主题、会话 ID 或 FAQ" autocomplete="off"></label>
+        <div id="cards"></div>
+        <button class="simulate" id="simulate"><svg><use href="#add"/></svg>模拟访客来信</button>
+      </section>
+      <div class="conversation">
+        <section class="m-chat-empty" hidden>
+          <svg><use href="#chat"/></svg><h2>暂无会话</h2><p>切换列表，或模拟一条访客来信。</p>
+        </section>
+        <section class="m-chat-pannel" aria-label="当前聊天">
+          <div class="chat-head"><strong id="visitor"></strong><span id="channel"></span><button id="end-chat">结束模拟会话</button></div>
+          <div class="m-chat-pannel-list">
+            <div class="m-chat-pannel-list-scroll" role="log" aria-label="模拟聊天记录"></div>
+          </div>
+          <div class="composer">
+            <div class="composer-title">客服回复<span>仅在此页面显示</span></div>
+            <textarea id="draft" data-fs-reply rows="3" maxlength="2000" autocomplete="off" aria-label="本地客服草稿" placeholder="输入模拟回复，Enter 换行"></textarea>
+            <div class="compose-actions"><span id="length">0 / 2000</span><button id="append" disabled>添加模拟回复</button></div>
+          </div>
+        </section>
+      </div>
+      <aside class="m-chat-helper" aria-label="访客信息">
+        <div class="sections">
+          <button data-tool="customer">客户资料</button>
+          <button data-tool="session">会话信息</button>
+        </div>
+        <div id="profile"></div>
+      </aside>
+    </div>
+  </div>
+  <template id="contact-fields">
+    <label class="ant-row contact-field"><span>手机号</span>
+      <input type="tel" data-fs-contact="mobile" maxlength="32" placeholder="请输入手机号" autocomplete="off">
+    </label>
+    <label class="ant-row contact-field"><span>固定电话</span>
+      <input type="tel" data-fs-contact="phone" maxlength="32" placeholder="请输入固定电话" autocomplete="off">
+    </label>
+    <label class="ant-row contact-field"><span>邮箱</span>
+      <input type="email" data-fs-contact="email" maxlength="254" placeholder="请输入邮箱" autocomplete="off" spellcheck="false">
+    </label>
+    <label class="ant-row contact-field"><span>订单号</span>
+      <input type="text" data-fs-contact="order" maxlength="100" placeholder="请输入订单号" autocomplete="off" spellcheck="false">
+    </label>
+    <label class="ant-row contact-field"><span>访客备注</span>
+      <textarea data-fs-contact="notes" rows="2" maxlength="1000" placeholder="请输入访客备注" autocomplete="off"></textarea>
+    </label>
+  </template>
+  <div id="toast" role="status" hidden></div>
+  <dialog id="incoming" aria-labelledby="incoming-title">
+    <h2 id="incoming-title">模拟访客来信</h2>
+    <p>选择其他访客可测试后台未读提醒。内容只保留在本页内存中。</p>
+    <label>发送方<select id="sender"></select></label>
+    <div class="contact-examples">
+      <span>填入样例</span>
+      <button type="button" data-contact-example="zh">联系方式（中文）</button>
+      <button type="button" data-contact-example="en">联系方式（英文）</button>
+    </div>
+    <label>访客消息<textarea id="incoming-text" rows="4" maxlength="2000" autocomplete="off"></textarea></label>
+    <div class="dialog-buttons"><button data-dismiss>取消</button><button class="accent" id="inject">添加来信</button></div>
+  </dialog>
+  <dialog id="guide" aria-labelledby="guide-title">
+    <h2 id="guide-title">离线调试说明</h2>
+    <p>访客和会话均为模拟数据。带题号的来信来自虚构问答，仅用于练习。请勿输入真实客户信息。</p>
+    <ol>
+      <li>搜索「FAQ」查看六个独立样本，或按题号查找。选中后打开「模拟访客来信」，可试用同一题的另一种登记问法。</li>
+      <li>切换访客，在「客户资料」查看模拟档案，在「会话信息」查看会话 ID、渠道和接待时间。</li>
+      <li>选择 Robin，在「模拟访客来信」中试用中英文联系方式样例。客户资料按会话独立保留，仅限本页。</li>
+      <li>向未选中的访客添加来信，查看未读数。选中后清除该会话的未读数。</li>
+      <li>客服草稿按会话保留。「添加模拟回复」只更新本地记录。</li>
+      <li>结束模拟会话后可在「已结束」中查看和恢复。重置或刷新会还原全部样本。</li>
+    </ol>
+    <div class="dialog-buttons"><button class="accent" data-dismiss>知道了</button></div>
+  </dialog>
+  <dialog id="reset-dialog" aria-labelledby="reset-title">
+    <h2 id="reset-title">还原初始样本？</h2>
+    <p>将清除本次在离线页面添加的消息、草稿和客户资料更改。</p>
+    <div class="dialog-buttons"><button data-dismiss>取消</button><button class="accent" id="restore">还原样本</button></div>
+  </dialog>
+  <!--OFFLINE_SCRIPTS-->
+</body>
+</html>
