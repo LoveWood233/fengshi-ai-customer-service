@@ -1,12 +1,35 @@
 {
   "manifest_version": 3,
-  "name": "丰实助手 · 七鱼客服",
-  "description": "在指定客服工作台翻译来信和草稿，提供三条双语建议，由客服核对后发送。",
-  "version": "0.1.0",
+  "name": "丰实七鱼客服助手",
+  "description": "七鱼客服助手。通过 MMOEXP 核对订单、获取建议和翻译，所有回复由坐席手动发送。",
+  "version": "0.7.14",
   "minimum_chrome_version": "116",
-  "permissions": ["activeTab", "scripting", "sidePanel", "storage"],
-  "host_permissions": ["http://127.0.0.1/*"],
-  "background": {"service_worker": "worker.js"},
-  "action": {"default_title": "为当前工作台启用丰实助手"},
-  "side_panel": {"default_path": "panel.html"}
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "sidePanel",
+    "storage"
+  ],
+  "host_permissions": ["https://*.servehub.aiconn.com/*"],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "embedded.html"
+      ],
+      "matches": [
+        "https://*.servehub.aiconn.com/*",
+        "http://127.0.0.1/*",
+        "file:///*"
+      ]
+    }
+  ],
+  "action": {
+    "default_title": "为当前工作台启用丰实七鱼客服助手"
+  },
+  "side_panel": {
+    "default_path": "panel.html"
+  }
 }

@@ -5,7 +5,7 @@
   if (new URLSearchParams(location.search).has('bare')) {
     const hint = document.createElement('span');
     hint.className = 'activate-tip';
-    hint.textContent = '点击浏览器工具栏中的丰实助手图标';
+    hint.textContent = '点击浏览器工具栏中的丰实七鱼客服助手图标';
     document.querySelector('.top').append(hint);
     return;
   }

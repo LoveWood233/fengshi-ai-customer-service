@@ -1,58 +1,70 @@
 'use strict';
 const root = document.querySelector('#fs-panel');
-let epoch = 0, mounted, selected, win, key, page, guard;
-function stop(message = '请在工作台标签页点击丰实助手图标。') {
+const fileHelp = '请在扩展详情中允许访问文件网址，或在项目目录运行 python -B qiyu_offline.py --serve 后打开终端给出的本机地址。';
+const connecting = '正在连接当前工作台…';
+const grantHelp = '请在当前工作台标签页点击浏览器工具栏中的「丰实七鱼客服助手」图标，授予本页访问权限。';
+let epoch = 0, mounted, selected, win, key, page, standby, changedWhileReading;
+function workspace(url) {
+  const config = FSCore.workspace(url,{workspaces:[]});
+  return config?.readOnly && !config.frame ? config : null;
+}
+function stop(message = grantHelp, idle = null) {
   epoch++;
   selected = page = null;
+  standby = idle;
   mounted?.();
   mounted = null;
-  guard?.close();
-  guard = null;
   const hint = document.createElement('p');
   hint.className = 'notice';
   hint.textContent = message;
   root.replaceChildren(hint);
-}
-function watchFrame(tabId, documentId, valid) {
-  const port = chrome.tabs.connect(tabId,{documentId,name:'guard'});
-  const pending = new Map();
-  let seq = 0, closed = false;
-  function fail() {
-    if (!closed && valid()) stop('嵌入工作台已隐藏、变更或无法验证，请确认后重新启用。');
+  if (message === connecting) return;
+  if (win != null && chrome.tabs.query) {
+    const retry = document.createElement('button');
+    retry.className = 'solid idle-retry';
+    retry.textContent = '连接当前页';
+    const run = epoch;
+    retry.onclick = async () => {
+      if (run !== epoch) return;
+      retry.disabled = true;
+      try {
+        const tabs = await chrome.tabs.query({active:true,windowId:win});
+        if (run !== epoch) return;
+        if (tabs.length !== 1 || tabs[0].id == null) return stop();
+        await start({tabId:tabs[0].id,time:Date.now()});
+      } catch {
+        if (run === epoch) stop();
+      }
+    };
+    root.append(retry);
   }
-  port.onDisconnect.addListener(() => { void chrome.runtime.lastError; fail(); });
-  port.onMessage.addListener(msg => {
-    if (!msg.ok) return fail();
-    pending.get(msg.reply)?.(true);
-    pending.delete(msg.reply);
-  });
-  return {
-    check(cmd = {type:'check'}) {
-      if (closed || !valid()) return Promise.resolve(false);
-      return new Promise(resolve => {
-        const id = ++seq;
-        const timer = setTimeout(fail,2500);
-        pending.set(id,ok=>{ clearTimeout(timer); resolve(ok); });
-        try { port.postMessage({...cmd,seq:id}); } catch { fail(); }
-      });
-    },
-    close() {
-      closed = true;
-      for (const done of pending.values()) done(false);
-      pending.clear();
-      port.disconnect();
-    }
-  };
+  if (chrome.runtime?.getManifest) {
+    const version = document.createElement('small');
+    version.className = 'muted idle-version';
+    version.textContent = '丰实七鱼客服助手 ' + chrome.runtime.getManifest().version;
+    root.append(version);
+  }
 }
-function connect(tabId, documentId, config, notify, valid, watch) {
+// 尚未连接时只跟踪提示所属的标签页。登录页不注入，切换标签时不沿用旧提示或授权。
+function showRoute(tabId,url) {
+  const origin = FSCore.tenantOrigin(url);
+  if (!origin) return stop('请打开七鱼员工端的「当前会话」或离线工作台，再连接当前页。',{tabId});
+  const location = new URL(url);
+  const hint = /^\/login\/?$/.test(location.pathname)
+    ? '当前是七鱼登录页。登录后打开「当前会话」，再点击「连接当前页」。'
+    : '已识别七鱼站点。请先进入「当前会话」页面（/chat/），再连接当前页。';
+  stop(hint,{tabId});
+}
+function connect(tabId, documentId, config, notify, valid) {
   const port = chrome.tabs.connect(tabId,{documentId,name:'desk'});
   let seq = 0, closed = false;
   const pending = new Map();
   const watchdog = setTimeout(()=>{ if (valid()) stop('连接超时，请检查工作台配置。'); },5000);
-  port.onMessage.addListener(async msg => {
+  port.onMessage.addListener(msg => {
     if (!valid() || closed) return;
-    if (watch && (!(await watch.check()) || !valid() || closed)) return;
-    if (msg.type === 'snapshot') {
+    if (['orderUpdate','bubbleTranslate','bubbleCancel'].includes(msg.type)) {
+      notify(msg);
+    } else if (msg.type === 'snapshot') {
       clearTimeout(watchdog);
       notify(msg);
     } else if (msg.reply) {
@@ -64,14 +76,11 @@ function connect(tabId, documentId, config, notify, valid, watch) {
     void chrome.runtime.lastError;
     if (!closed && valid()) stop('工作台连接已断开，请重新点击扩展图标。');
   });
-  const begin = () => {
-    if (valid() && !closed) port.postMessage({type:'start',config:{url:config.url,selectors:config.selectors}});
-  };
-  if (watch) watch.check().then(ok => { if (ok) begin(); });
-  else begin();
+  if (valid() && !closed) port.postMessage({type:'start',config:{
+    url:config.url, readOnly:true, ...(config.offline ? {offline:true} : {}), ...(config.authorized ? {authorized:true} : {})
+  }});
   return {
-    async dispatch(cmd) {
-      if (watch && !(await watch.check())) throw Error('工具条不可用。');
+    dispatch(cmd) {
       if (!valid() || closed) return Promise.reject(Error('请重新启用助手。'));
       return new Promise((resolve,reject)=>{
         const id = ++seq;
@@ -91,53 +100,70 @@ function connect(tabId, documentId, config, notify, valid, watch) {
 }
 async function start(request) {
   if (!request || Date.now() - request.time > 12000) return;
-  stop('正在连接当前工作台…');
+  stop(connecting);
   const run = epoch, valid = () => run === epoch;
   selected = request.tabId;
   const tabId = selected;
+  changedWhileReading = false;
   try {
-    const tab = await chrome.tabs.get(tabId);
+    let tab = await chrome.tabs.get(tabId);
     if (!valid()) return;
+    if (changedWhileReading) {
+      const initial = FSCore.tenantOrigin(tab.url);
+      if (!initial) return stop();
+      changedWhileReading = false;
+      tab = await chrome.tabs.get(tabId);
+      if (!valid()) return;
+      if (changedWhileReading || FSCore.tenantOrigin(tab.url) !== initial) return stop();
+    }
     if (!tab.active || tab.windowId !== win) return stop();
-    const config = FSCore.workspace(tab.url,FS_SETTINGS);
-    if (!config) return stop('此网址尚未配置。请在指定的七鱼工作台或本地演示页启用。');
+    if (!tab.url) return stop(grantHelp + '若打开的是本地文件，' + fileHelp,{tabId});
+    const config = workspace(tab.url);
+    const origin = FSCore.tenantOrigin(tab.url);
+    if (request.origin && request.origin !== origin) return stop();
+    // 点击时正在加载的会话页，等同一标签页的同一租户加载完成再绑定。
+    if (origin && tab.status === 'loading' && (config ||
+        (FSCore.tenantOrigin(tab.pendingUrl) === origin && workspace(tab.pendingUrl)))) {
+      return stop('七鱼工作台正在加载。加载完成后若未连接，请点击「连接当前页」。',
+        {tabId,origin,time:request.time});
+    }
+    if (!config) return showRoute(tabId,tab.url);
     page = config.page;
-    // 探测只返回是否匹配，不收集其他 frame 的 URL 或正文。
+    if (page.startsWith('file:') && chrome.extension?.isAllowedFileSchemeAccess) {
+      const allowed = await chrome.extension.isAllowedFileSchemeAccess();
+      if (!valid()) return;
+      if (!allowed) return stop(fileHelp);
+    }
+    // 只核对顶层工作台，并将之后的脚本及连接绑定到同一个文档。
     const results = await chrome.scripting.executeScript({
-      target:{tabId,allFrames:!!config.frame},
-      func:(expected, nested, demoPage) => {
-        const url = location.origin + location.pathname;
-        if (window === window.top && demoPage === url && location.origin === 'http://127.0.0.1:8767')
-          document.dispatchEvent(new Event('fs-extension-activate'));
-        return url === expected && (nested ? window !== window.top && window.parent === window.top : window === window.top);
+      target:{tabId,frameIds:[0]},
+      func:(expected,offline) => {
+        if (window !== window.top || location.hash || location.username || location.password) return false;
+        if (offline) return location.href === expected && document.body?.dataset.qiyuOffline === '1' &&
+          !!document.querySelector('.m-kefu-chat');
+        return location.origin + location.pathname === expected;
       },
-      args:[config.url,!!config.frame,config.demo ? config.page : null]
+      args:[config.url,!!config.offline]
     });
     if (!valid()) return;
-    const targets = results.filter(x=>x.result && x.documentId);
-    if (targets.length !== 1) return stop('未找到唯一匹配的工作台。请检查工具条实际地址、加载状态和扩展权限。');
-    const {documentId} = targets[0];
-    if (config.frame) {
-      const top = results.find(r => r.frameId === 0 && r.documentId);
-      if (!top || top.documentId === documentId) return stop('无法验证嵌入工作台的父页面。');
-      await chrome.scripting.executeScript({target:{tabId,documentIds:[top.documentId]},files:['guard.js']});
-      if (!valid()) return;
-      const watch = guard = watchFrame(tabId,top.documentId,valid);
-      const nonce = crypto.randomUUID();
-      if (!await watch.check({type:'bind',nonce,page:config.page,frame:config.frame}) || !valid()) return;
-      // 仅在已核实的子文档发一次随机值，绑定顶层真实可见的 iframe，允许登录重定向。
-      await chrome.scripting.executeScript({
-        target:{tabId,documentIds:[documentId]},
-        func:(value,origin) => window.parent.postMessage(value,origin),
-        args:[nonce,new URL(config.page).origin]
-      });
-      if (!valid() || !await watch.check() || !valid()) return;
-    }
-    await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},files:['adapter.js','content.js']});
+    const match = results[0];
+    if (results.length !== 1 || !match?.result || match.frameId !== 0 || !match.documentId)
+      return stop('未找到匹配的工作台。请检查页面地址、加载状态和扩展权限。');
+    const {documentId} = match;
+    const field = chrome.runtime?.getManifest?.().background?.service_worker === 'site-worker.js';
+    const authorized = field && await chrome.runtime.sendMessage({
+      type:'fsPanelAccess',tabId,offline:!!config.offline
+    }) === true;
     if (!valid()) return;
-    mounted = FSPanel.mount(root,config,notify=>connect(tabId,documentId,config,notify,valid,guard),stop);
+    const orders = config.offline ? ['order-samples.js','order-data.js'] : authorized ? ['order-data.js'] : [];
+    if (authorized) orders.push('conversation.js');
+    const files = ['core.js','order-rules.js','bubbles.js',...orders,'live.js','content.js'];
+    await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},files});
+    if (!valid()) return;
+    mounted = FSReadonly.mount(root,{...config,bubbles:true,authorized,tabId},
+      notify=>connect(tabId,documentId,{...config,authorized},notify,valid),stop);
   } catch {
-    if (valid()) stop('无法访问工作台，请确认页面已加载并检查扩展的网站访问权限。');
+    if (valid()) stop(page?.startsWith('file:') ? fileHelp : '无法访问工作台，请确认页面已加载并检查扩展的网站访问权限。');
   }
 }
 async function init() {
@@ -149,18 +175,36 @@ async function init() {
     if (!item || item.time <= last) return;
     last = item.time;
     chrome.storage.session.remove(key);
+    if (item.sourceWindow != null) win = item.sourceWindow;
     start(item);
   };
   chrome.storage.onChanged.addListener((changes,area) => {
     if (area === 'session') consume(changes[key]?.newValue);
   });
   chrome.tabs.onActivated.addListener(info => {
-    if (info.windowId === win && selected != null && info.tabId !== selected) stop();
+    if (info.windowId === win && info.tabId !== (selected ?? standby?.tabId)) stop();
   });
-  chrome.tabs.onRemoved.addListener(id => { if (id === selected) stop(); });
-  chrome.tabs.onUpdated.addListener((id,info)=>{
+  chrome.tabs.onRemoved.addListener(id => { if (id === (selected ?? standby?.tabId)) stop(); });
+  chrome.tabs.onUpdated.addListener((id,info,tab)=>{
+    if (id === standby?.tabId) {
+      if (!info.url && info.status !== 'complete') return;
+      const url = info.url || tab?.url;
+      if (!url) return stop();
+      const config = workspace(url);
+      if (standby.origin && FSCore.tenantOrigin(url) === standby.origin && config &&
+          Date.now() - standby.time <= 12000) {
+        if (info.status !== 'complete' && tab?.status === 'loading') return;
+        return start({tabId:id,time:standby.time,origin:standby.origin});
+      }
+      if (!config) return showRoute(id,url);
+      return stop('已识别工作台。点击「连接当前页」开始辅助。',{tabId:id});
+    }
+    if (id === selected && page == null && (info.url || info.status)) {
+      changedWhileReading = true;
+      return;
+    }
     if (id === selected && (info.status === 'loading' ||
-        (info.url && FSCore.workspace(info.url,FS_SETTINGS)?.page !== page))) stop();
+        (info.url && workspace(info.url)?.page !== page))) stop();
   });
   window.addEventListener('pagehide',()=>stop());
   consume((await chrome.storage.session.get(key))[key]);

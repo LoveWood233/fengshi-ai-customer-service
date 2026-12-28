@@ -10,12 +10,15 @@ DESK_PORT, TOOLBAR_PORT = 8767, 8768
 ROOT = Path(__file__).resolve().parent
 FILES = {
     "/" + name: ROOT / "extension_demo" / name
-    for name in ("desk.html", "embed.html", "desk.js", "desk.css", "preview.js")
+    for name in ("desk.html", "embed.html", "desk.js", "desk.css", "preview.js",
+                 "staff.html", "staff.css", "staff.js")
 }
 FILES.update({
     "/extension/" + name: ROOT / "extension" / name
-    for name in ("samples.js", "adapter.js", "app.js", "panel.css", "settings.js", "core.js")
+    for name in ("samples.js", "adapter.js", "app.js", "panel.css", "settings.js",
+                 "cs.js", "live.js", "readonly.js")
 })
+FILES["/extension/core.js"] = ROOT / "extension_demo" / "preview-core.js"
 TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript"}
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
@@ -65,6 +68,7 @@ def main():
         thread = Thread(target=toolbar.serve_forever, daemon=True)
         thread.start()
         try:
+            print(f"只读助手 http://{HOST}:{DESK_PORT}/staff.html", flush=True)
             print(f"独立工作台 http://{HOST}:{DESK_PORT}/desk.html", flush=True)
             print(f"嵌入工作台 http://{HOST}:{DESK_PORT}/embed.html", flush=True)
             desk.serve_forever()

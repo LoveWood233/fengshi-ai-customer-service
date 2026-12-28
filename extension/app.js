@@ -15,7 +15,7 @@
   function mount(root, config, open, reset) {
     const header = el('header');
     const brand = el('div','brand');
-    brand.append(el('span','logo','✦'), el('h1','','丰实助手'));
+    brand.append(el('span','logo','✦'), el('h1','','丰实七鱼客服助手'));
     const status = el('span','mode',config.demo ? '离线示例' : '企业服务');
     header.append(brand,status);
     const sub = el('div','info');
