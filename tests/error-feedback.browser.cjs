@@ -111,7 +111,7 @@ async function fixture(t,browser,config={}) {
   return {page,dialog,report,ask,reports,opens,done};
 }
 
-function checkReport(msg,title) {
+function checkReport(msg,title,status=429,code=/\bbusy\b/) {
   assert.deepEqual(Object.keys(msg).sort(),['action','feedback_id','offline','requestId','tabId','text','type']);
   assert.equal(msg.type,'mmoexp');
   assert.equal(msg.action,'feedback');
@@ -121,8 +121,8 @@ function checkReport(msg,title) {
   assert.match(msg.requestId,uuid);
   assert.ok(Array.from(msg.text).length<=200);
   assert.ok(msg.text.includes(title));
-  assert.match(msg.text,/HTTP 429/);
-  assert.match(msg.text,/\bbusy\b/);
+  assert.ok(msg.text.includes('HTTP '+status));
+  assert.match(msg.text,code);
   assert.doesNotMatch(msg.text,privateText);
 }
 
@@ -135,6 +135,7 @@ test('请求失败时由坐席决定是否反馈，隔离不同会话与重复�
 
   await t.test('推荐错误显示原因和 HTTP 状态，手动反馈防重，失败重试复用同一编号',async t=>{
     const {page,dialog,report,ask,reports,opens,done}=await fixture(t,browser);
+    await button(page,'推荐回复').click();
     await ask.click();
     await dialog.waitFor();
     const description=await dialog.innerText();
@@ -212,10 +213,89 @@ test('请求失败时由坐席决定是否反馈，隔离不同会话与重复�
     assert.equal(await page.evaluate(()=>fake.contexts),0);
   });
 
+  await t.test('查单 409 的诊断可本地复制和重看，手动反馈只带安全原因',async t=>{
+    const {page,dialog,report,reports,opens,done}=await fixture(t,browser);
+    const id=await page.evaluate(()=>{
+      fake.copies=[];
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+        async writeText(text) { fake.copies.push(text); }
+      }});
+      fake.conflict={
+        source:'datacenter',orders:[],total:0,failed:true,lookupEmail:'tester@example.invalid',
+        issue:{action:'orders',code:'mismatch',status:409,reason:'id_duplicate',request_id:crypto.randomUUID(),
+          message:'<img src=x> DEMO-GATEWAY tester@example.invalid D123456789012345678'}
+      };
+      fake.update(fake.conflict);
+      return fake.conflict.issue.request_id;
+    });
+    await dialog.waitFor();
+    const ref=id.slice(0,4)+'·'+id.slice(4,8);
+    function checkDiagnostic(text) {
+      assert.match(text,/HTTP 409/);
+      assert.match(text,/\bid_duplicate\b/);
+      assert.ok(text.includes(ref));
+      assert.ok(!text.includes(id.slice(-12)));
+      assert.doesNotMatch(text,privateText);
+    }
+    checkDiagnostic(await dialog.innerText());
+    assert.match(await dialog.innerText(),/重复的内部 ID/);
+    assert.equal(await dialog.locator('img').count(),0);
+    assert.equal(await dialog.evaluate(sheet=>{
+      const bounds=sheet.getBoundingClientRect();
+      return innerWidth===320 && bounds.left>=0 && bounds.right<=innerWidth &&
+        [sheet,...sheet.querySelectorAll('.usage-body,.usage-actions,button')].every(node=>
+          node.scrollWidth<=node.clientWidth+1);
+    }),true,'320px 下诊断弹窗和操作区应无横向溢出');
+    await button(dialog,'复制诊断').click();
+    await page.waitForFunction(()=>fake.copies.length===1);
+    checkDiagnostic(await page.evaluate(()=>fake.copies[0]));
+    await button(dialog,'关闭').click();
+    await dialog.waitFor({state:'detached'});
+    await page.evaluate(()=>{
+      fake.next(fake.conflict,true);
+      fake.update(fake.conflict);
+    });
+    assert.equal(await opens(),1);
+    await button(page,'订单').click();
+    await button(page,'查看诊断').click();
+    await dialog.waitFor();
+    assert.equal(await opens(),2);
+    checkDiagnostic(await dialog.innerText());
+    assert.deepEqual(await reports(),[]);
+    assert.deepEqual(await page.evaluate(()=>[fake.requests.length,fake.contexts,fake.cancels.length]),[0,0,0]);
+    await report.click();
+    const submitted=await reports();
+    assert.equal(submitted.length,1);
+    checkReport(submitted[0],'查询订单失败',409,/\bmismatch\b/);
+    assert.equal(submitted[0].feedback_id,id);
+    assert.match(submitted[0].text,/\bid_duplicate\b/);
+    await page.evaluate(()=>fake.finish({ok:true}));
+    await done();
+    assert.equal(await page.evaluate(()=>fake.contexts),0);
+  });
+
+  await t.test('旧查单服务的 409 缺少具体原因时只提示核对和刷新工作台',async t=>{
+    const {page,dialog,reports}=await fixture(t,browser);
+    await page.evaluate(()=>fake.update({
+      source:'datacenter',orders:[],total:0,failed:true,
+      issue:{action:'orders',code:'mismatch',status:409,request_id:crypto.randomUUID(),
+        message:'DEMO-GATEWAY 重复的内部 ID id_duplicate'}
+    }));
+    await dialog.waitFor();
+    const description=await dialog.innerText();
+    assert.match(description,/HTTP 409/);
+    assert.match(description,/未提供具体原因/);
+    assert.match(description,/刷新.{0,8}工作台/);
+    assert.doesNotMatch(description,/重复的内部 ID|id_duplicate|DEMO-GATEWAY/);
+    await button(dialog,'关闭').click();
+    assert.deepEqual(await reports(),[]);
+  });
+
   for (const stop of [false,true]) {
     await t.test((stop?'停止辅助':'切换会话')+'后丢弃迟到的推荐失败和查单更新',async t=>{
       const {page,ask,reports,opens}=await fixture(t,browser);
       await page.evaluate(()=>{fake.hold=true;});
+      await button(page,'推荐回复').click();
       await ask.click();
       await page.waitForFunction(()=>!!fake.release);
       const previous=await page.evaluate(()=>fake.version);

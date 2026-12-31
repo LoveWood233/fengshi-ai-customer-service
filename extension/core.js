@@ -27,5 +27,12 @@
     }
     return null;
   }
-  globalThis.FSCore = {workspace,tenantOrigin};
+  // 发货量是订单级数据，只接受已核对的两种结果。购买数量和验证状态不参与计算。
+  function shipping(value) {
+    if (value?.state==='unshipped' && !Object.hasOwn(value,'quantity')) return {state:'unshipped'};
+    if (value?.state==='remaining' && Number.isSafeInteger(value.quantity) && value.quantity>0)
+      return {state:'remaining',quantity:value.quantity};
+    return null;
+  }
+  globalThis.FSCore = {workspace,tenantOrigin,shipping};
 })();

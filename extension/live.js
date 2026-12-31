@@ -221,9 +221,12 @@
     if (Array.from(root.querySelectorAll('.m-chat-empty')).some(visible)) return {status:'empty'};
     const card = one(root, '.m-chat-session .m-session-card.z-crt');
     const list = one(root, '.m-chat-pannel .m-chat-pannel-list');
-    if (!card || !list || list.closest('.m-chat-helper,.m-chat-session')) return {status:'unknown'};
+    if (!card || list?.closest('.m-chat-helper,.m-chat-session') ||
+        (!list && root.querySelector('.m-chat-pannel .m-chat-pannel-list'))) return {status:'unknown'};
     const context = {root,card, list, id:cardId(card), status:'waiting'};
     if (sessionInfo(card).conflict) return {...context, conflict:true};
+    // 资料可能先于聊天区挂载。此时只允许用已绑定当前卡片或会话的邮箱预查订单。
+    if (!list) return context;
     const rows = list.querySelectorAll('.m-ct-message .msg-text.msg-left, .m-ct-message .msg-richtext.msg-left');
     for (let i = rows.length - 1; i >= 0; i--) {
       const row = rows[i];
@@ -248,7 +251,7 @@
     const initialURL = location.href;
     const site = globalThis.FSCore?.workspace(config.url);
     const employee = !!site && !site.offline;
-    const liveOrders = employee && !config.offline && window === window.top && globalThis.FSOrderData;
+    const liveOrders = employee && config.authorized===true && !config.offline && window === window.top && globalThis.FSOrderData;
     const history = config.authorized === true && window === window.top && globalThis.FSConversation;
     const threads = new Map();
     let historyDirty = true;
@@ -272,7 +275,7 @@
       }
     }) : null;
     function bubbleRows(context) {
-      if (!context.root || !context.id || context.conflict) return null;
+      if (!context.root || !context.list || !context.id || context.conflict) return null;
       const rows = context.list.querySelectorAll(messageRows);
       // 最新来信可能是非文字消息，较早的文字来信仍可单独翻译。
       return context.status === 'ready' || checkHistory(context.id,rows) ? rows : null;
@@ -307,23 +310,36 @@
     }
     function stillCurrent(context) {
       if (closed || document.hidden || !samePage() || previous !== context || !context?.id ||
-          context.conflict || !context.root || !context.card.isConnected || !context.list.isConnected) return false;
+          context.conflict || !context.root || !context.card.isConnected || !context.list?.isConnected) return false;
       const now = inspect(checkHistory);
       return ['root','card','list','id','node','status','messageId','text','reply','replyId','conflict']
         .every(k=>now[k] === context[k]);
     }
-    // 只在反馈预览/提交前按需读取，不调用 scan、查单或填表。已回复的会话也可以附带。
-    function feedbackHistory(requestVersion) {
-      const error = {error:'无法核对当前会话记录，请重新选择会话后再试。'};
+    // 在读取反馈记录或核对日志请求时重新确认当前访客，不触发 scan、查单或填表。
+    function verifiedVisitor(requestVersion) {
       const context = previous;
       if (config.authorized !== true || !employee || config.offline || window !== window.top ||
           requestVersion !== version || !context?.identity || context.lookup?.conflict ||
-          !stillCurrent(context)) return error;
+          !stillCurrent(context)) return null;
       const lookup = liveOrders ? {} : undefined;
       const person = visitorIdentity(context,false,lookup);
       if (lookup?.conflict || JSON.stringify([person,lookup]) !== context.identity ||
-          !checkHistory(context.id,context.list.querySelectorAll(messageRows))) return error;
-      return collect(context,person,false);
+          !checkHistory(context.id,context.list.querySelectorAll(messageRows))) return null;
+      return person;
+    }
+    function feedbackHistory(requestVersion) {
+      const person = verifiedVisitor(requestVersion);
+      return person ? collect(previous,person,false) : {error:'无法核对当前会话记录，请重新选择会话后再试。'};
+    }
+    function orderLogContext({version:requestVersion,orderNo}) {
+      const denied = {error:'无法核对当前订单，请重新选择会话。'};
+      if (!previous?.canQuery || previous.lookup?.stale || !verifiedVisitor(requestVersion) ||
+          !liveOrders.hasLookup(previous.id)) return denied;
+      const view = liveView(previous);
+      if (!view?.verified || view.conflict || !view.orders.some(row=>row.orderNo===orderNo)) return denied;
+      const binding = liveOrders.binding(previous.id,view,false);
+      if (binding.context !== 'linked') return denied;
+      return {ok:true,session:binding.session,tenant:location.hostname,orderNo};
     }
     function collect(context,person,recommend) {
       const error = {error:'无法核对当前会话记录，请重新选择会话后再试。'};
@@ -405,7 +421,7 @@
       return current;
     }
     // 只在点击生成和核对结果时向面板返回脱敏正文。这里不执行 scan，避免触发自动填入。
-    function mmoContext({version:requestVersion,chatOnly,complete}) {
+    function mmoContext({version:requestVersion,chatOnly,complete,expectedSession}) {
       const error = {error:'无法核对当前对话，请等待会话加载完成后重试。'};
       const context = previous;
       if (!history || requestVersion!==version || !stillCurrent(context)) return error;
@@ -432,6 +448,8 @@
       const round=history.round(id,thread.anchor);
       // 生成成功并再次核对快照后才记账。校验译文和重新打开面板都不消耗次数。
       if (complete!==undefined) {
+        if (expectedSession!==undefined && binding.session!==expectedSession)
+          return {error:'订单查询已更新，请核对后重新生成。'};
         if (complete!==round.used+1 || complete>round.limit) return {error:'本轮生成次数已变化，请重新核对会话。'};
         round.used=complete;
       }
@@ -472,9 +490,9 @@
       const url = location.protocol === 'file:' ? location.href : location.origin + location.pathname;
       return location.href === initialURL && url === config.url;
     }
-    function liveView(context,confirmed=false) {
+    function liveView(context,confirmed=false,refresh=false) {
       return liveOrders.forLiveSession({id:context.id,visitor:context.visitor,text:context.text,
-        lookup:context.lookup,checking:!!context.checking,confirmed});
+        lookup:context.lookup,checking:!!context.checking,confirmed,refresh});
     }
     let review;
     function cancelReview() {
@@ -505,13 +523,36 @@
         notify({type:'orderUpdate',version,view});
       },1000);
     }
-    function offlineView(next) {
+    function offlineView(next,refresh=false) {
       const sample = {
         '900000000000000006':'robin', '900000000000000001':'mia',
         '900000000000000002':'komori', '900000000000000003':'linh',
-        '900000000000001005':'yichen', '900000000000000005':'alex'
+        '900000000000001005':'yichen', '900000000000000005':'alex',
+        '900000000000001004':'lele'
       }[next.id];
-      return globalThis.FSOrderData?.forSession({offline:true,id:next.id,sample,text:next.text});
+      return globalThis.FSOrderData?.forSession({offline:true,id:next.id,sample,text:next.text,refresh});
+    }
+    function refreshOrders(requestVersion) {
+      const context = previous;
+      const denied = {error:'当前会话或客户资料已变化，请核对后重试。'};
+      if (requestVersion!==version || !stillCurrent(context)) return denied;
+      if (config.offline) {
+        if (document.body?.dataset?.qiyuOffline!=='1' ||
+            !globalThis.FSCore?.workspace(location.href,{workspaces:[]})?.offline ||
+            !checkHistory(context.id,context.list.querySelectorAll(messageRows))) return denied;
+        const view=offlineView(context,true);
+        if (!view) return denied;
+        notify({type:'orderUpdate',version,view});
+        return {ok:true};
+      }
+      // 命令只带快照版本。重新核对选中的卡片和资料，绝不接收面板传来的邮箱或单号。
+      if (!liveOrders || !context.canQuery || !liveOrders.hasLookup(context.id) ||
+          !verifiedVisitor(requestVersion)) return denied;
+      const view=liveView(context,false,true);
+      if (!view?.refreshing) return denied;
+      // 响应经原有的订阅通道回传，离开会话后仅更新其独立缓存。
+      scan(true);
+      return {ok:true};
     }
     function scan(orderChange=false) {
       if (closed || (rules && !rules.loaded)) return;
@@ -552,20 +593,21 @@
           next.identity = JSON.stringify([next.visitor,next.lookup]);
         } catch { /* 资料区重建时清空旧标识，保留当前会话的其他功能。 */ }
       }
-      next.canQuery = !!liveOrders && !!next.visitor && !next.conflict && (next.status === 'ready' ||
-        (next.status === 'waiting' && checkHistory(next.id,next.list.querySelectorAll(messageRows))));
-      const canPreview = offline && next.root && next.id && !next.conflict && (next.status==='ready' ||
+      const readable = next.root && next.id && next.list && !next.conflict && (next.status==='ready' ||
         (next.status==='waiting' && checkHistory(next.id,next.list.querySelectorAll(messageRows))));
+      next.canQuery = !!liveOrders && !!next.visitor && !next.conflict && !!(readable ||
+        (!next.list && next.lookup?.verified && !next.lookup.conflict && !next.lookup.stale));
+      const canPreview = offline && readable;
       reviewProfile(next);
       const same = previous && ['root','card','id','node','list','status','text','messageId','reply','replyId','conflict','identity','canQuery']
         .every(k=>previous[k] === next[k]);
-      if (history && (next.canQuery || canPreview) && next.visitor && !next.lookup?.conflict) {
+      if (history && readable && (next.canQuery || canPreview) && next.visitor && !next.lookup?.conflict) {
         try {
           next.thread=same && !historyDirty && orderChange!==true ? previous.thread : prepareThread(next);
         } catch { next.thread=null; }
       }
       historyDirty=false;
-      const canAct = forms && next.root && next.id && !next.conflict;
+      const canAct = forms && readable;
       // 开关仅属于本标签的当前会话。隐藏、短暂加载或切换资料页签只暂停，不撤销选择。
       if (auto && (next.status === 'empty' || next.conflict || (next.card && auto.id !== next.id)))
         auto = null;
@@ -614,6 +656,8 @@
       notify({type:'snapshot', version:++version, data});
     }
     function dispatch(cmd) {
+      if (cmd.type === 'refreshOrders') return refreshOrders(cmd.version);
+      if (cmd.type === 'orderLogContext') return orderLogContext(cmd);
       if (cmd.type === 'feedbackHistory') {
         try { return feedbackHistory(cmd.version); }
         catch { return {error:'无法读取当前会话记录，请重试。'}; }

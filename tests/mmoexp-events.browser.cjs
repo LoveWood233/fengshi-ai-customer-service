@@ -94,6 +94,7 @@ test('推荐实际展示和成功操作才计数，原文与译文共用推荐�
   const actions=()=>page.evaluate(()=>fake.events.map(e=>e.action));
   const frame=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
   const ask=async()=>{
+    await button(panel,'推荐回复').click();
     await button(panel,'获取推荐回复').click();
     await page.waitForFunction(()=>typeof fake.releaseReply==='function');
   };

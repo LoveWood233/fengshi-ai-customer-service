@@ -87,6 +87,15 @@
     async function translate(text,target,signal) {
       return (await request({action:'translate',text,target},signal)).text;
     }
+    async function orderLogs({session,tenant,orderNo},signal) {
+      if (!enabled || offline || config.authorized !== true) return {error:unavailable};
+      try {
+        return await request({action:'order-logs',session,tenant,orderNo},signal);
+      } catch (err) {
+        signal.throwIfAborted();
+        return {error:err.message};
+      }
+    }
     function mount({el,button,icon,copy,insert,context,current,signal,text,edit,view,language,counts,onIssue}) {
       const box=el('section','cs-service'), head=el('div','line'), title=el('b','','MMOEXP 推荐回复');
       title.prepend(icon('chat'));
@@ -124,7 +133,17 @@
           value?.candidate ? '现在生成只参考对话。如需关联订单，请在订单页核对邮箱。' :
           '未关联订单，本次只参考对话。';
       }
-      function refresh(value) { view=value; update(value); }
+      function refresh(value) {
+        if (value?.refreshing && displayed && result.querySelector('.cs-original')) {
+          // 旧建议可能引用刷新前的状态。保留坐席手写草稿和本轮次数，只清除旧建议。
+          displayed.abort();
+          displayed=null;
+          result.replaceChildren();
+          status.textContent='订单已重新查询，请核对最新状态后再生成建议。';
+        }
+        view=value;
+        update(value);
+      }
       update(view);
       function sameMessage(now,ref) {
         return now?.ok && now.session===ref.session && now.messageId===ref.messageId &&
@@ -295,7 +314,7 @@
           const target=chosen.get(session) || languageCode(language) || await detectLanguage(sample) || detected.get(session) || '';
           const source=await detectLanguage(value.reply);
           if (!current()) return;
-          const now=await context({chatOnly,complete:attempt});
+          const now=await context({chatOnly,complete:attempt,expectedSession:session});
           if (!current()) return;
           if (!sameMessage(now,ref)) throw Error('会话或来信已变化，已丢弃旧建议。');
           used=attempt;
@@ -316,7 +335,7 @@
       }
       return {root:box,refresh};
     }
-    return {enabled,unavailable,translate,mount,record};
+    return {enabled,unavailable,translate,mount,record,orderLogs};
   }
   globalThis.FSCS={create,languages};
 })();

@@ -6,7 +6,7 @@ const vm = require('node:vm');
 function setup() {
   const scope = vm.createContext({fetch:()=>assert.fail('订单页不能联网')});
   function inject() {
-    for (const file of ['order-rules','order-samples','order-data']) {
+    for (const file of ['core','order-rules','order-samples','order-data']) {
       vm.runInContext(fs.readFileSync(require.resolve('../extension/'+file+'.js'),'utf8'),scope);
     }
   }
@@ -59,8 +59,17 @@ test('不拼接多个会员、付款邮箱或敏感字段，缺少一致资料�
     country_code:'US',site_id:1,gid:2,payer_email:'private@example.test',lastip:'private',remark:'private'};
   const orders=[{status:101},{status:31}];
   const profile=changes=>api.memberProfile([row,{...row,...changes}],orders);
-  for (const changes of [{uid:124},{uid:''},{uid:0},{email:'other@example.test'}])
-    assert.equal(profile(changes),null);
+  assert.equal(profile({email:'other@example.test'}),null);
+  for (const uid of [124,'',0,'0',undefined,null]) {
+    const other={...row,uid};
+    const result=api.memberProfile([row,other],orders,{uid:123,level:'high'});
+    assert.equal(result.email,'test@example.invalid');
+    assert.equal(result.uid,'');
+    assert.equal(result.riskLevel,'unrated');
+    assert.equal(result.pending,1);
+    assert.equal(result.completed,1);
+    assert.equal(api.memberProfile([other],[orders[0]]).completed,1);
+  }
   const member=profile({uid:'123',email:'test@example.invalid',telephone:'',country_code:'GB'});
   assert.equal(member.email,'test@example.invalid');
   assert.equal(member.site,'站点 1');
@@ -104,17 +113,33 @@ test('空结果和读取失败不会在切换时自动重试，异常不泄露�
     assert.match(select('empty','','17').note,/暂无模拟订单/);
     const failed=select('error','','18');
     assert.equal(failed.orders.length,0);
-    assert.match(failed.note,/刷新工作台/);
+    assert.match(failed.note,/加载失败.*重试/);
     assert.doesNotMatch(failed.note,/unsafe-private-data/);
     inject();
   }
   assert.deepEqual(reads,['empty','error']);
 });
 
+test('乐乐的两笔验证通过订单使用独立发货信息，首单发货量不等于商品数量',()=>{
+  const {select}=setup();
+  const {orders}=select('lele','','900000000000001004');
+  assert.equal(orders.length,2);
+  assert.ok(orders.every(o=>o.status===21));
+  assert.equal(orders[0].items.length,2);
+  assert.equal(orders[0].shipping.state,'remaining');
+  assert.equal(orders[0].shipping.quantity,1);
+  assert.equal(orders[1].shipping.state,'unshipped');
+  assert.equal(orders[1].shipping.quantity,undefined);
+});
+
 test('线上不读取样本，离线仅显示本访客的订单，单号只能重排已绑定的列表',()=>{
   const {api,fixtures,select}=setup();
   const {orders} = select('robin','Please help');
-  assert.equal(orders.map(o=>o.status).join(','),'33,31,12,86,101,101');
+  assert.equal(orders.map(o=>o.status).join(','),'33,31,91,86,101,101');
+  assert.equal(orders[2].problemKind,'account');
+  assert.equal(orders[4].events.some(e=>e.label==='问题订单'),true);
+  assert.equal(orders[4].problemKind,undefined);
+  assert.ok(!JSON.stringify(orders).includes('add_info'));
   assert.equal(select('robin',orders[1].orderNo+'9').match,undefined);
   assert.equal(select('robin',orders.at(-1).orderNo).orders[0].status,101);
   assert.match(select('robin',orders.map(o=>o.orderNo).join(' ')).note,/多笔/);
@@ -150,6 +175,8 @@ test('业务码、订单号和内部编号必须同时通过，禁止回显敏�
   const detail=api.project(input);
   assert.equal(detail.events.length,1);
   assert.equal(detail.events[0].label,'部分发货');
+  assert.equal(detail.operations.length,1);
+  assert.equal(detail.operations[0].detail,undefined);
   assert.equal(detail.remarks,1);
   assert.equal(detail.stage,'');
   assert.doesNotMatch(JSON.stringify(detail),/unsafe-text|88888/);
@@ -232,6 +259,10 @@ test('单笔详情使用实际区服、已筛选商品、支付状态与区间�
   assert.equal(order.items[0].quantity,2);
   assert.equal(order.paymentLabel,'已支付');
   assert.equal(order.otherLogs,3);
+  assert.equal(order.operations.length,8);
+  assert.equal(order.operations.slice(0,3).map(e=>e.label).join(','),'已完成,发货完成,其他操作');
+  assert.equal(order.operations[2].detail,'复核两份金币包的交付记录。');
+  assert.equal(order.operations[2].id,undefined);
   assert.equal(order.events.map(e=>e.label).join(','),'已完成,发货完成,发货中,验证通过,已支付');
   assert.equal(order.events[0].at,order.events[1].at);
   assert.equal(order.events[0].id,undefined);

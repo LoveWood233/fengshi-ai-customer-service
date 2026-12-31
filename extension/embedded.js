@@ -37,7 +37,7 @@
       port.postMessage({type:'start'});
     } else if (msg.type === 'dockLeave') {
       document.dispatchEvent(new Event('fs-dock-leave'));
-    } else if (['snapshot','orderUpdate','bubbleTranslate','bubbleCancel'].includes(msg.type)) {
+    } else if (['snapshot','orderUpdate','bubbleTranslate','bubbleCancel','dockFolded'].includes(msg.type)) {
       notify?.(msg);
     } else if (msg.reply) {
       pending.get(msg.reply)?.(msg.result);

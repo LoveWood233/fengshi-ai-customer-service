@@ -17,6 +17,7 @@
     spark:'M10 3c0 5-3 8-8 8 5 0 8 3 8 9 0-6 3-9 8-9-5 0-8-3-8-8ZM19 2v5m-2.5-2.5h5M19 16v5m-2.5-2.5h5',
     shield:'M12 2 4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5L12 2Zm-3.5 9 2.5 2.5 5-5',
     copy:'M9 9h11v12H9zM5 15H3V3h11v2',
+    refresh:'M20 5v5h-5M4 19v-5h5M5 9a7.5 7.5 0 0 1 13-2l2 3M19 15a7.5 7.5 0 0 1-13 2l-2-3',
     edit:'m4 20 4-1L21 6l-3-3L5 16l-1 4Zm10-13 3 3',
     insert:'M12 2v12m-4-4 4 4 4-4M5 8H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-1M7 17h10',
     chat:'M3 4h18v13H10l-5 4v-4H3ZM8 9h8m-8 4h5',
@@ -44,7 +45,7 @@
     const offline = config.offline === true;
     const cs = FSCS.create(offline,config);
     const api = cs.enabled ? {id:'mmoexp',host:'MMOEXP',ready:true} : null;
-    let bridge, state, active, capture, paused, updateOrders, stopped = false;
+    let bridge, state, active, capture, paused, updateOrders, clearLogs, stopped = false;
     // 气泡任务独立于最新来信的面板渲染。仅处理坐席点选的单句。
     const bubbleJobs = new Map();
     let announced;
@@ -135,7 +136,7 @@
       usage?.destroy();
       for (const token of bubbleJobs.keys()) cancelBubble(token);
       active?.abort();
-      state = capture = paused = updateOrders = null;
+      state = capture = paused = updateOrders = clearLogs = null;
       bridge?.close();
       root.replaceChildren();
     }
@@ -163,6 +164,7 @@
       paused = consecutive && data?.status === 'hidden' ? (capture?.() ?? paused) : null;
       capture = updateOrders = null;
       active?.abort();
+      clearLogs = null;
       state = snap;
       usage?.changed();
       const scope = active = new AbortController();
@@ -298,7 +300,32 @@
         }
         return b;
       }
-      const createOrders = (expanded=false)=>globalThis.FSOrders?.create({offline,view:data.orderView,el,expanded,
+      // 两个查看入口共用当前订单页的结果。日志不进入订单快照，也不跨会话保存。
+      const logResults = new Map();
+      async function loadLogs(orderNo,signal) {
+        const denied = {error:'当前会话或订单已变化，请重新核对。'};
+        const check = async ()=>{
+          if (!current() || signal.aborted) return;
+          const ref = await bridge.dispatch({type:'orderLogContext',version:snap.version,orderNo});
+          if (current() && !signal.aborted && ref?.ok && ref.orderNo===orderNo) return ref;
+        };
+        const ref = await check();
+        if (!ref) return denied;
+        const key = JSON.stringify([ref.tenant,ref.session,orderNo]);
+        const result = logResults.get(key) || await cs.orderLogs(ref,signal);
+        const now = await check();
+        if (!now || now.session!==ref.session || now.tenant!==ref.tenant) return denied;
+        if (!result?.error && result?.orderNo===orderNo && Array.isArray(result.logs)) logResults.set(key,result);
+        return result;
+      }
+      const createOrders = (expanded=false)=>globalThis.FSOrders?.create({offline,view:data.orderView,el,icon,expanded,
+        loadLogs:!offline && config.authorized===true && cs.enabled ? loadLogs : undefined,
+        refresh:offline || (config.authorized===true && cs.enabled) ? async ()=>{
+          if (!current()) return;
+          const response=await bridge.dispatch({type:'refreshOrders',version:snap.version});
+          if (current()) return response;
+        } : undefined,
+        reviewIssue:usage?.reviewOrder,
         confirmEmail:async ()=>{
           if (!current()) return false;
           const confirmed = await bridge.dispatch({type:'confirmOrderEmail',version:snap.version});
@@ -309,15 +336,22 @@
       });
       // 订单查询只依赖已核实的会话资料。图片来信或暂无文字时也可以查看。
       let orders = (ready || data.orderView?.source === 'datacenter') && createOrders();
+      clearLogs = ()=>{
+        logResults.clear();
+        orders?.clearLogs?.();
+      };
+      scope.signal.addEventListener('abort',clearLogs,{once:true});
       function refreshOrders(view) {
         if (!current() || !view || (!offline && view.source !== 'datacenter')) return false;
+        clearLogs();
         const old = orders.root;
         const expanded = old.querySelector('.order-toggle')?.getAttribute('aria-expanded') === 'true';
         const open = old.querySelector('.order-card[open]')?.dataset.order;
         data.orderView = view;
         usage?.showIssue(view.issue);
         orders = createOrders(expanded);
-        if (old.querySelector('.order-card')) {
+        if (old.querySelector('.order-card') && (!open ||
+            Array.from(orders.root.querySelectorAll('.order-card')).some(card=>!card.hidden && card.dataset.order===open))) {
           for (const card of orders.root.querySelectorAll('.order-card'))
             card.open = !card.hidden && card.dataset.order === open;
         }
@@ -359,7 +393,10 @@
         selectedTab = index;
         suggestions.hidden = index !== 0;
         draft.hidden = index !== 1;
-        if (orders) orders.root.hidden = index !== 4;
+        if (orders) {
+          if (index !== 4) clearLogs();
+          orders.root.hidden = index !== 4;
+        }
         if (shortcut) shortcut.hidden = index === 4;
         tools.className = index === 4 ? 'session-tools order-context' : 'session-tools';
         for (const tab of tabs.children) tab.setAttribute('aria-pressed',String(tab.dataset.index === String(index)));
@@ -381,7 +418,6 @@
           notices.append(shortcut);
         }
       }
-      tab('推荐回复',0);
       if (orders) {
         tab(orderLabel(),4);
         orderShortcut();
@@ -394,8 +430,9 @@
           main.scrollTop = scroll;
         };
       }
+      tab('推荐回复',0);
       tab('草稿翻译',1);
-      showTab(restore?.tab ?? 0);
+      showTab(restore?.tab ?? (orders ? 4 : 0));
       if (snap.data.updated) {
         const changed = el('span','updated','来信已更新');
         changed.setAttribute('role','status');
@@ -496,6 +533,7 @@
     }
     bridge = open(msg => {
       if (stopped) return;
+      if (msg.type === 'dockFolded') return clearLogs?.();
       if (msg.type === 'bubbleCancel') return cancelBubble(msg.token);
       if (msg.type === 'bubbleTranslate') return translateBubble(msg).catch(()=>{});
       if (msg.type === 'orderUpdate' && state?.version === msg.version) return updateOrders?.(msg.view);

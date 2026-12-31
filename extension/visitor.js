@@ -85,7 +85,9 @@
         ['涉及游戏',member.games?.replace(/^游戏 (\d+)$/,'编号 $1')]
       ]);
       const loaded = orders.orders.length;
-      heading('订单概况',loaded < orders.total ? '已加载 '+loaded+' / '+orders.total+' 单' : '');
+      const scope = live ? '按下单邮箱统计' : '';
+      heading('订单概况',[scope,loaded < orders.total ? '已加载 '+loaded+' / '+orders.total+' 单' : '']
+        .filter(Boolean).join(' · '));
       const metrics = el('div','visitor-metrics');
       for (const [title,value] of [['订单总数',orders.total],['待跟进',member.pending],['已完成',member.completed]]) {
         const cell = el('div');

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "丰实七鱼客服助手",
   "description": "七鱼客服助手。通过 MMOEXP 核对订单、获取建议和翻译，所有回复由坐席手动发送。",
-  "version": "0.7.14",
+  "version": "0.7.21",
   "minimum_chrome_version": "116",
   "permissions": [
     "activeTab",

@@ -34,7 +34,7 @@ test('MV3 资源完整，普通版只在七鱼域名申请站点权限',()=>{
   const scripts = [...read(m.side_panel.default_path).matchAll(/<script defer src="([^"]+)"/g)].map(match=>match[1]);
   assert.deepEqual(scripts,['core.js','order-rules.js','order-settings.js','cs.js','orders.js','visitor.js','feedback.js','readonly.js','panel.js']);
   const embedded = [...read('embedded.html').matchAll(/<script defer src="([^"]+)"/g)].map(match=>match[1]);
-  assert.deepEqual(embedded,['order-rules.js','order-settings.js','cs.js','orders.js','visitor.js','feedback.js','readonly.js','embedded.js']);
+  assert.deepEqual(embedded,['core.js','order-rules.js','order-settings.js','cs.js','orders.js','visitor.js','feedback.js','readonly.js','embedded.js']);
 });
 
 test('独立网页预览白名单核对协议、主机、端口和路径，不传递登录参数',()=>{

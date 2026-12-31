@@ -21,7 +21,7 @@ function fixture() {
         url.endsWith('/translate') ? {text:'示例'} : {reply:'Example.',source:'no_order',count:0};
       return {ok:true,headers:{get:()=> 'application/json'},json:async()=>reply};
     }});
-  for (const file of ['core.js','datacenter.js']) {
+  for (const file of ['core.js','order-rules.js','datacenter.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname,'..','extension',file),'utf8'),context);
   }
   context.FSDataCenter.register({serviceOrigin:'https://support.example.invalid',tenant,access:'dummy'});
@@ -87,9 +87,127 @@ test('only top-level authorized workbench can load verified customer orders',asy
   assert(!env.calls[0].options.body.includes('force'));
 });
 
+test('按单返回发货信息只保留两种已核实状态，丢弃中台原始备注和异常数量',async()=>{
+  const env=fixture(), session=crypto.randomUUID(), orderNo='Tx-123';
+  let response;
+  env.context.fetch=async()=>({ok:true,status:200,headers:{get:()=>'application/json'},json:async()=>response});
+  const ask=()=>env.run({action:'order-logs',session,orderNo});
+  for (const [shipping,expected] of [
+    [{state:'remaining',quantity:1,other:'private'},{state:'remaining',quantity:1}],
+    [{state:'unshipped',content:'private'},{state:'unshipped'}],
+    [{state:'remaining',quantity:0},null],[{state:'remaining',quantity:'3'},null],
+    [{state:'unshipped',quantity:1},null],[{state:'remaining',quantity:1.5},null],
+    [{state:'other'},null],[null,null]
+  ]) {
+    response={orderNo,logs:[],shipping,remark:'private'};
+    assert.deepEqual(JSON.parse(JSON.stringify(await ask())),{orderNo,logs:[],shipping:expected});
+  }
+  response={orderNo:'Other-2',logs:[],shipping:{state:'remaining',quantity:1}};
+  const denied=await ask();
+  assert.ok(denied.error);
+  assert.equal(denied.shipping,undefined);
+});
+
+test('按单日志只在 91 记录中保留已筛选的问题说明，忽略普通备注和异常字段',async()=>{
+  const env=fixture(), session=crypto.randomUUID(), orderNo='Tx-123';
+  const safe='请确认区服。';
+  const log={id:'8',adminId:'5',status:91,at:'2026-01-01 12:01:00',label:'问题订单',content:'暂停交付'};
+  const logs=[{...log,problemNote:safe,remark:'private'},{...log,status:31,problemNote:safe},
+    ...['<b>内容</b>','密码错误','长'.repeat(241),'abc123',log.content,{}].map(problemNote=>({...log,problemNote}))];
+  env.context.fetch=async()=>({ok:true,status:200,headers:{get:()=>'application/json'},
+    json:async()=>({orderNo,logs,remark:'private'})});
+  const result=await env.run({action:'order-logs',session,orderNo});
+  assert.equal(result.logs.length,logs.length);
+  assert.equal(result.logs[0].problemNote,safe);
+  assert.ok(result.logs.slice(1).every(item=>!Object.hasOwn(item,'problemNote')));
+  assert.doesNotMatch(JSON.stringify(result),/private|密码错误|abc123|<b>/);
+});
+
+test('完整日志只按单向当前授权面板交付，拒绝串单、旧服务和非预期字段',async()=>{
+  const env=fixture(), session=crypto.randomUUID(), orderNo='Tx-123', action='order-logs';
+  const log={id:'7',adminId:'0',status:0,at:'2026-01-01 12:01:00',label:'其他操作',content:'已登记'};
+  let response={orderNo,logs:[{...log,extra:'private'}],remark:'private'}, status=200;
+  env.context.fetch=async(url,options)=>{
+    env.calls.push({url,options});
+    return {ok:status===200,status,headers:{get:()=>'application/json'},json:async()=>response};
+  };
+  const ask=(extra={})=>env.run({action,session,orderNo,email:'private',...extra});
+  for (const bad of [{session:''},{orderNo:'bad/path'},{offline:true},{tenant:'other.invalid'}])
+    assert.ok((await ask(bad)).error);
+  env.sender.tab.active=false;
+  assert.ok((await ask()).error);
+  assert.equal(env.calls.length,0);
+  env.sender.tab.active=true;
+  assert.deepEqual(JSON.parse(JSON.stringify(await ask())),{orderNo,logs:[log]});
+  assert.equal(env.calls[0].url,'https://support.example.invalid/cs/assistant/v1/order-logs');
+  assert.deepEqual(JSON.parse(env.calls[0].options.body),{session,orderNo});
+  env.sender.url=env.context.chrome.runtime.getURL('panel.html');
+  for (const invalid of [{orderNo:'Other-2',logs:[log]}, {orderNo,logs:[null]},
+      {orderNo,logs:[{...log,content:'dummy'}]}, {orderNo,logs:[{...log,adminId:'forged'}]}]) {
+    response=invalid;
+    const result=await ask({tabId:1});
+    assert.ok(result.error);
+    assert.doesNotMatch(JSON.stringify(result),/已登记|forged|dummy/);
+  }
+  status=404;
+  assert.match((await ask({tabId:1})).error,/更新服务/);
+  status=200;
+  response={orderNo,logs:[]};
+  assert.equal((await ask({tabId:1})).logs.length,0);
+  let checks=0;
+  env.context.chrome.tabs.get=async()=>({url:env.sender.tab.url,active:++checks===1});
+  assert.ok((await ask({tabId:1})).error);
+  assert.equal(checks,2);
+});
+
 const recId='d'.repeat(32);
 const event={action:'event',event:'shown',recommendation_id:recId};
 const recommendation={action:'recommend',session:crypto.randomUUID(),message:'a'.repeat(64),context:'linked'};
+
+test('409 诊断通过订单和推荐两条通道，仅接受对应操作、状态和错误码的固定原因',async()=>{
+  const env=fixture();
+  env.context.TextEncoder=TextEncoder;
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'..','extension','feedback.js'),'utf8'),env.context);
+  const request_id=crypto.randomUUID(), leak='private@example.org';
+  const issue=env.context.FSFeedback.issue;
+  const conflicts=[
+    ['orders','mismatch',['session_email','row_invalid','email_mismatch',
+      'number_invalid','id_type','id_invalid','id_duplicate','number_duplicate']],
+    ['recommend','mismatch',['context_mismatch','message_conflict','order_hint']],
+    ['recommend','expired',['session_expired','turn_limit']]
+  ];
+  const lookup=()=>new Promise(resolve=>env.connect({name:'fs-order-lookup',
+    sender:{...env.sender,frameId:0,url:env.sender.tab.url,origin:env.origin},
+    onDisconnect:{addListener(){}},onMessage:{addListener(fn){
+      fn({email:leak,session:crypto.randomUUID(),preferred:''});
+    },removeListener(){}},postMessage:resolve}));
+  for (const [action,code,reasons] of conflicts) for (const reason of reasons) {
+    const body={error:code,request_id,message:leak,reason,other:leak};
+    env.context.fetch=async()=>({ok:false,status:409,headers:{get:()=>'application/json'},json:async()=>body});
+    const result=action==='orders' ? (await lookup()).view : await env.run(recommendation);
+    assert.equal(result.issue.reason,reason);
+    assert.equal(result.issue.code,code);
+    assert.equal(result.issue.request_id,request_id);
+    assert.equal(result.issue.action,action);
+    assert.equal(result.issue.message,result.note || result.error);
+    assert.ok(!JSON.stringify(result).includes(leak));
+    assert.deepEqual(issue(result.issue),result.issue);
+    assert.equal(issue({...result.issue,status:200}).reason,undefined);
+    assert.equal(issue({...result.issue,action:'translate'}).reason,undefined);
+    assert.equal(issue({...result.issue,code:'invalid'}).reason,undefined);
+  }
+  for (const reason of [null,'__proto__','constructor',leak,['id_duplicate'],'session_expired','order_hint']) {
+    const result=issue({action:'orders',code:'mismatch',status:409,reason,message:leak});
+    assert.equal(result.reason,undefined);
+    assert.match(result.message,/未提供具体原因/);
+    assert.ok(!JSON.stringify(result).includes(leak));
+  }
+  env.context.fetch=async()=>({ok:false,status:409,headers:{get:()=>'text/html'}});
+  const gateway=(await lookup()).view;
+  assert.equal(gateway.issue.code,'conflict');
+  assert.equal(gateway.issue.reason,undefined);
+  assert.match(gateway.note,/未提供具体原因/);
+});
 
 test('只转发白名单内的故障说明、操作和请求编号，不透传响应正文或私有字段',async()=>{
   const env=fixture();

@@ -9,6 +9,7 @@
     invalid:'服务未能核对请求或订单数据。',
     busy:'服务正在处理其他请求，请稍后再试。',
     expired:'会话数据已过期，请刷新七鱼工作台。',
+    conflict:'服务返回了冲突，未提供具体原因。请核对客户资料后重试。',
     sensitive:'检测到可能的凭据或验证码，已停止处理。',
     mismatch:'客户或订单归属不一致，已暂停处理。',
     order_unavailable:'未能核实真实订单，请刷新工作台重试。',
@@ -20,17 +21,19 @@
   // 非 JSON 网关响应和旧版服务也使用同一错误结构。永远不转发原始响应。
   function failure(action,code,status,reply) {
     const issue=globalThis.FSFeedback?.issue?.({action,code,status,
-      request_id:reply?.request_id,message:reply?.message});
+      request_id:reply?.request_id,message:reply?.message,reason:reply?.reason});
     if (issue) return {error:issue.message,issue};
     return {error:Object.hasOwn(errors,code) ? errors[code] : errors.unavailable};
   }
   async function read(action,res) {
+    if (action==='order-logs' && res.status===404)
+      return {error:'当前服务暂不支持完整日志，请联系管理员更新服务。'};
     let reply;
     if (res.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
       try { reply=await res.json(); } catch { /* 统一处理空响应和非 JSON 正文 */ }
     }
     if (!res.ok || !reply || typeof reply!=='object' || Array.isArray(reply) || reply.error) {
-      const http={401:'unauthorized',403:'unauthorized',404:'not_found',408:'timeout',429:'busy',504:'timeout'};
+      const http={401:'unauthorized',403:'unauthorized',404:'not_found',408:'timeout',409:'conflict',429:'busy',504:'timeout'};
       const code=typeof reply?.error==='string' && Object.hasOwn(errors,reply.error) ? reply.error :
         http[res.status] || (res.ok ? 'invalid_response' : 'unavailable');
       return failure(action,code,res.status,reply);
@@ -41,6 +44,31 @@
   const standalone = new Set(['draft_copy','draft_insert','draft_translate','bubble_translate',
     'profile_on','profile_off','confirm_email']);
   const recommendation = id=>typeof id==='string' && /^[a-f0-9]{32}$/.test(id);
+  // 只把核对过的单笔日志字段传回发起请求的扩展面板。
+  function logResult(value,orderNo,access) {
+    if (value?.error) return {error:value.error};
+    const invalid = {error:'无法核对订单日志，请稍后重试。'};
+    if (value?.orderNo!==orderNo || !Array.isArray(value.logs)) return invalid;
+    const logs = [];
+    for (const item of value.logs) {
+      if (!item || typeof item!=='object') return invalid;
+      const {id,at,status,label,adminId,content} = item;
+      if (![id,adminId].every(v=>typeof v==='string' && /^\d{0,24}$/.test(v)) ||
+          typeof at!=='string' || (at && !/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(at)) ||
+          (status!==null && (!Number.isSafeInteger(status) || status<0)) ||
+          typeof label!=='string' || !label || label.length>64 || typeof content!=='string' ||
+          content.includes(access) || label.includes(access)) return invalid;
+      const log = {id,at,status,label,adminId,content};
+      // 新服务仅在本单的 91 日志上附带已核验的问题说明。其他备注不进入面板。
+      const note = item.problemNote;
+      if (status===91 && typeof note==='string' && /^[\u4e00-\u9fff ，。！？、；（）“”‘’]{1,240}$/u.test(note) &&
+          /[\u4e00-\u9fff]/u.test(note) && !/密码|口令|备用码|验证码|密钥|已隐藏/.test(note) && note!==content)
+        log.problemNote = note;
+      logs.push(log);
+    }
+    const shipping = FSCore.shipping(value.shipping);
+    return {orderNo,logs,...(Object.hasOwn(value,'shipping') ? {shipping} : {})};
+  }
   // 仅扩展后台生成随机安装标识。未能持久化时按旧协议请求。
   async function loadStation() {
     try {
@@ -165,7 +193,7 @@
         return;
       }
       const {action,text,target,session,message,context} = msg;
-      if (action === 'event' || action === 'feedback') {
+      if (action === 'event' || action === 'feedback' || action === 'order-logs') {
         const id = msg.recommendation_id, event = msg.event;
         if (msg.offline !== false || (msg.tenant !== undefined && msg.tenant !== tenant) ||
             (sender.origin && sender.origin !== 'chrome-extension://'+chrome.runtime.id) ||
@@ -174,6 +202,19 @@
           return;
         }
         const tab = embedded ? {tabId:sender.tab.id} : msg;
+        if (action === 'order-logs') {
+          const {orderNo} = msg;
+          if (msg.tenant!==tenant || typeof session!=='string' || !/^[a-f0-9-]{36}$/.test(session) ||
+              !FSOrderRules.valid(orderNo) || /^D000000/i.test(orderNo)) {
+            respond(denial);
+            return;
+          }
+          send(action,{session,orderNo},slot,tab).then(async value=>{
+            if (!await panelAccess(tab)) return respond(denial);
+            respond(logResult(value,orderNo,access));
+          }).catch(()=>respond({error:errors.network}));
+          return true;
+        }
         if (action === 'feedback') {
           const feedback = globalThis.FSFeedback?.payload(msg);
           if (!feedback || JSON.stringify(feedback).includes(access)) {

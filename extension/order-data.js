@@ -97,8 +97,11 @@
     const channel = [row.paytype_display,row.paytype].map(value=>
       channels.find(c=>c.toLowerCase()===String(value || '').trim().toLowerCase())).find(Boolean);
     const paymentState = paymentLabel(row,status);
+    // 仅离线样本。现场由服务端提取枚举，面板不接收登录资料。
+    const problemKind = status===91 && ({1:'account',2:'backup'})[code(row.add_info?.verify_stauts)];
     return {
       orderNo:row.order_no,status,label:labels[status] || '状态待核对',
+      ...(problemKind ? {problemKind} : {}),
       tone:[34,101].includes(status) ? 'done' : [11,12,21,31,33].includes(status) ? 'active' : 'review',
       paid:paymentState && paymentState !== '已支付' ? '' : paid || '',
       channel:channel || '',paymentLabel:paymentState,
@@ -110,6 +113,13 @@
     return typeof v === 'string' && /^[\p{L}\p{N}][\p{L}\p{N} .·&'()+-]{0,63}$/u.test(v.trim()) &&
       !/^(?:hidden|removed|redacted|masked|null|unknown|undefined|n\/a)$/i.test(v.trim()) ? v.trim() : '';
   }
+  const demoActions = new Map([
+    ['created','创建订单，等待核对支付记录。'],['server','核对交付区服和平台。'],
+    ['verified','复核两份金币包的交付记录。'],['partial','首批已交付 1 份，另 1 份待交付。'],
+    ['assigned','分配交付任务。'],['waiting','等待买家确认交易地点。'],['resumed','已确认交易地点，继续交付。'],
+    ['checkFailed','自动验证未通过，交付暂停。'],['wrongServer','买家选择的区服与交付角色不一致。'],
+    ['serverConfirmed','已重新确认区服，恢复交付。']
+  ]);
   function project({reference:ref,payload}) {
     const data = payload?.data, row = data?.list;
     if (payload?.code !== 1 || !row || Array.isArray(row) || !ref ||
@@ -125,16 +135,18 @@
       bounds[0] <= status && status <= bounds[1] : bounds.includes(status));
     const stage = matches && stages.has(step.title) ? step.title : '';
     const records = [];
-    let otherLogs = 0;
     if (Array.isArray(data.orderlog)) for (const event of data.orderlog) {
       if (!bound(event,ref)) continue;
       const at = date(event.timestamp), value = code(event.order_status);
       if (!at) continue;
-      if (!value || !labels[value]) { otherLogs++; continue; }
-      records.push({at,label:labels[value],id:Number.isSafeInteger(event.id) ? event.id : 0});
+      // 仅演练数据。保留零码操作的时间，不把操作员、原文或备注传进订单快照。
+      records.push({at,label:(value && labels[value]) || '其他操作',
+        detail:demoActions.get(event.demoAction),id:Number.isSafeInteger(event.id) ? event.id : 0});
     }
     records.sort((a,b)=>b.at.localeCompare(a.at) || b.id-a.id);
-    const events = records.map(({at,label})=>({at,label}));
+    const operations = records.map(({at,label,detail})=>({at,label,detail}));
+    const events = operations.filter(event=>event.label!=='其他操作').map(({at,label})=>({at,label}));
+    const otherLogs = operations.length-events.length;
     // 演示目录只提供服务端已筛选的商品，浏览器不解析中台 HTML。
     const items = Array.isArray(ref.items) ? ref.items.filter(item=>displayLabel(item?.name) &&
       Number.isSafeInteger(item.quantity) && item.quantity > 0).map(({name,quantity})=>({name,quantity})) : [];
@@ -142,9 +154,16 @@
     const selected = Array.isArray(data.game_area) && Number.isSafeInteger(data.server_id) && data.server_id > 0 ?
       data.game_area.filter(x=>x?.id === data.server_id) : [];
     const area = displayLabel(row.server_name) || (selected.length===1 ? displayLabel(selected[0].title) : '');
+    const content = items.length && items.length===ref.items.length &&
+      ref.items.every(item=>typeof item.amount==='string' && /^\$\d{1,9}\.\d{2}$/.test(item.amount)) ?
+      {game:displayLabel(row.game_name),area:displayLabel(ref.productArea),
+        items:items.map((item,i)=>({...item,amount:ref.items[i].amount}))} : null;
+    // 模拟服务端独立查得的发货量，与商品数量、主状态无关。
+    const shipping = ref.shipping && FSCore.shipping(ref.shipping);
     return {
-      ...summary,product:displayLabel(row.game_name) || ref.product,items,otherLogs,
-      area,stage,events,
+      ...summary,product:displayLabel(row.game_name) || ref.product,items,content,otherLogs,
+      ...(shipping ? {shipping} : {}),
+      area,stage,events,operations,
       hint:advice[status] || (summary.refundRecorded ? '请核对原支付渠道的到账记录。' : ''),
       remarks:Array.isArray(data.remark) ? data.remark.filter(x=>bound(x,ref,true)).length : null
     };
@@ -176,7 +195,7 @@
     return [...orders].sort((a,b)=>rank(a)-rank(b) || recent(b).localeCompare(recent(a)));
   }
 
-  // 订单风控统计不代表会员评级。仅接受单独提供且绑定同一 UID 的明确等级。
+  // 会员 UID 只用于资料和独立评级展示，缺少一致 UID 不影响按邮箱返回订单及其概况。
   function memberProfile(rows,orders,assessment) {
     if (!rows.length || rows.length !== orders.length) return null;
     const id = v=>((typeof v === 'string' || Number.isSafeInteger(v)) &&
@@ -187,8 +206,7 @@
       return values.size === 1 ? values.values().next().value : '';
     }
     const uid = same(row=>id(row.uid));
-    if (!uid) return null;
-    const riskLevel = id(assessment?.uid) === uid && ['low','medium','high'].includes(assessment.level)
+    const riskLevel = uid && id(assessment?.uid) === uid && ['low','medium','high'].includes(assessment.level)
       ? assessment.level : 'unrated';
     const emails = new Set(rows.map(row=>typeof row.email === 'string' ? row.email.trim().toLowerCase() : '')
       .filter(v=>v.length<=254 && /^[\w.+%-]+@[\w.-]+\.[a-z]{2,}$/i.test(v)));
@@ -227,17 +245,18 @@
 
   // 会话编号只作本页索引。缓存仅保留处理过的订单、提示和本会话的选中单号。
   // 每次快照仍核对最新来信，置顶不改变缓存的基础顺序，也不保存消息正文。
-  function forSession({offline,id,sample,text}) {
+  function forSession({offline,id,sample,text,refresh=false}) {
     if (offline !== true || typeof id !== 'string' || !/^[1-9]\d{0,29}$/.test(id)) return null;
     let entry = sessions.get(id);
-    if (!entry) {
+    if (entry && entry.sample !== sample) return null;
+    if (!entry || refresh) {
       let base;
       try { base = prepare(sample); }
-      catch { base = {orders:[],note:'订单加载失败，请刷新工作台后重试。'}; }
-      entry = {sample,base};
+      catch { base = {orders:[],failed:true,note:'模拟订单加载失败，请重试。'}; }
+      if (refresh && !base.failed) base.refreshedAt = Date.now();
+      entry = {sample,base,match:entry?.match};
       sessions.set(id,entry);
     }
-    if (entry.sample !== sample) return null;
     return present(entry,text);
   }
   function references(text) {
@@ -263,6 +282,7 @@
     else if (refs.size && !entry.match) note = total > orders.length ?
       '已加载的订单中未匹配到该单号，请核对其他页面。' : '来信单号未匹配当前访客，请核对归属。';
     const first = entry.match ? orders.findIndex(o=>o.orderNo === entry.match) : -1;
+    if (first < 0) entry.match = undefined;
     const visible = first > 0 ? [orders[first],...orders.slice(0,first),...orders.slice(first+1)] : orders;
     return {...entry.base,orders:visible,match:entry.match,note};
   }
@@ -270,19 +290,26 @@
     listeners.add(fn);
     return ()=>listeners.delete(fn);
   }
-  function request(entry,id,preferred) {
+  function request(entry,id,preferred,refresh=false) {
     let port, finished = false;
+    // 服务端会按 session 复用查询（包括失败）。人工刷新单独分配一次查询标识，
+    // 仅在核验成功后将后续的订单日志、推荐上下文绑定到这次查询。
+    const session = refresh ? crypto.randomUUID() : scope(id);
     function update(view,done) {
-      if (finished) return;
+      if (finished || liveSessions.get(id)!==entry) return;
       finished = done;
       entry.base = {...view,source:'datacenter'};
+      if (refresh && done && view.verified === true && !view.failed) {
+        scopes.set(id,session);
+        entry.base.refreshedAt = Date.now();
+      }
+      if (!done) entry.base.pending = true;
       if (done) port?.disconnect();
       for (const fn of listeners) fn(id);
     }
     function lost() {
       if (finished) return;
-      update(entry.base.orders.length ? {...entry.base,detailNote:'详情连接中断，已保留订单摘要。'} :
-        {orders:[],note:'查单连接中断，请刷新工作台后重试。'},true);
+      update({orders:[],failed:true,note:'查单连接中断，请点击刷新重试。'},true);
     }
     try {
       port = chrome.runtime.connect({name:'fs-order-lookup'});
@@ -292,17 +319,18 @@
           return lost();
         update(view,done === true);
       });
-      port.postMessage({email:entry.email,preferred:preferred || '',session:scope(id)});
+      port.postMessage({email:entry.email,preferred:preferred || '',session});
     } catch { queueMicrotask(lost); }
   }
   function hasLookup(id) { return liveSessions.has(id); }
-  function forLiveSession({id,visitor,text,lookup,confirmed,checking}) {
+  function forLiveSession({id,visitor,text,lookup,confirmed,checking,refresh=false}) {
     const note = message=>({source:'datacenter',orders:[],note:message});
     if (typeof id !== 'string' || !/^[1-9]\d{0,29}$/.test(id) || !visitor) return null;
     const email = (lookup.candidate || visitor.email)?.toLowerCase();
     let entry = liveSessions.get(id);
     if (lookup.conflict || (entry && ((visitor.uid && entry.uid && visitor.uid !== entry.uid) ||
         (email && entry.email !== email)))) return {...note('当前会话的身份信息不一致，请核对后刷新工作台。'),conflict:true};
+    if (refresh && (!entry || entry.base.pending || lookup.stale || lookup.reason==='loading')) return null;
     if (!entry && lookup.stale) return note('客户资料与当前会话不一致，已暂停查单。请核对访客姓名和邮箱。');
     if (!entry && lookup.reason==='loading' && !lookup.verified)
       return {...note('正在等待七鱼客户资料加载完成…'),pending:true};
@@ -318,13 +346,17 @@
       }[lookup.reason];
       return {...note(reason || '请确认客户资料中的邮箱属于当前访客。'),candidate:lookup.candidate};
     }
-    if (!entry) {
-      entry = {email,uid:visitor.uid,base:{source:'datacenter',orders:[],pending:true,note:'正在查询客户订单…'}};
+    if (!entry || refresh) {
+      // 刷新复用已经核对的邮箱。等待时保留原列表的位置，暂停引用旧订单。
+      const base = refresh ? {...entry.base,pending:true,refreshing:true,verified:false,
+        failed:false,issue:undefined,note:entry.base.orders.length ? '' : '正在刷新订单…'} :
+        {source:'datacenter',orders:[],pending:true,note:'正在查询客户订单…'};
+      entry = {email:entry?.email || email,uid:entry?.uid || visitor.uid,match:entry?.match,base};
       liveSessions.set(id,entry);
       const refs = references(text);
-      const preferred = refs.size === 1 ? [...refs][0] : '';
+      const preferred = refs.size === 1 ? [...refs][0] : !refs.size ? entry.match || '' : '';
       // 演示专用前缀不能用于向现场服务指定订单。
-      request(entry,id,preferred.startsWith('D000000') ? '' : preferred);
+      request(entry,id,preferred.startsWith('D000000') ? '' : preferred,refresh);
     }
     entry.uid ||= visitor.uid;
     // 坐席确认后，加载中或查无订单时也保留当前会话的查询邮箱。

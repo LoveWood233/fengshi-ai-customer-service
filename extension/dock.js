@@ -133,6 +133,7 @@
       toggle.classList.toggle('folded',folded);
       toggle.textContent = folded ? '‹' : '›';
       if (folded) {
+        try { link?.postMessage({type:'dockFolded'}); } catch { fail(); }
         const label = document.createElement('span');
         label.textContent = '丰实七鱼客服助手';
         toggle.append(label);
@@ -234,8 +235,10 @@
           notice.hidden = true;
           desk = FSLive.connect({...config,embedded:true,authorized:options.authorized===true},send);
         } else if (desk && Number.isSafeInteger(cmd.seq) &&
-            ['check','mmoContext','feedbackHistory','fillReply','autoProfile','confirmOrderEmail','bubbleService','bubbleCheck','bubbleResult'].includes(cmd.type)) {
+            ['check','mmoContext','orderLogContext','refreshOrders','feedbackHistory','fillReply','autoProfile','confirmOrderEmail','bubbleService','bubbleCheck','bubbleResult'].includes(cmd.type)) {
           let result;
+          if ((cmd.type==='orderLogContext' || cmd.type==='refreshOrders') && folded)
+            return send({reply:cmd.seq,result:{error:'请展开助手后核对订单。'}});
           if (cmd.type==='feedbackHistory' && (folded || options.authorized!==true || config.offline))
             return send({reply:cmd.seq,result:{error:'请在已授权的当前工作台打开反馈。'}});
           try { result = desk.dispatch(cmd); } catch { result = {error:'请重新核对当前会话。'}; }

@@ -86,6 +86,10 @@ async function offlineExtension(t,desk) {
     failNext:()=>worker.evaluate(()=>{globalThis.failNext=true;})};
 }
 
+async function openReplies(frame) {
+  await frame.getByRole('button',{name:'推荐回复',exact:true}).click();
+}
+
 function bubble(key, role, text, flag='') {
   const side=role==='staff' ? 'right' : 'left';
   return `<div class="m-ct-message" data-message-id="${key}">
@@ -129,6 +133,7 @@ test('推荐只在点击时发送当前访客脱敏上下文，合并连续来�
   const queries=async()=>(await calls()).filter(c=>c.path.endsWith('/recommend'));
   async function ready(id,n) {
     await frame.locator('.visitor-trigger').filter({hasText:'Guest'+id}).waitFor();
+    await openReplies(frame);
     await frame.locator('.cs-context').waitFor();
     await ask.waitFor();
     assert.equal(await frame.locator('.profile-tools,.profile-toggle,.profile-warning').count(),0);
@@ -215,6 +220,7 @@ test('已回复、空白和仅有客服消息的会话均可手动生成，重�
   const quota=frame.locator('.cs-quota');
   async function generate(id,number,button=ask,final=false) {
     await frame.locator('.visitor-trigger').filter({hasText:'Guest'+id}).waitFor();
+    await openReplies(frame);
     await button.waitFor();
     assert.equal((await queries()).length,number-1);
     await button.click();
@@ -262,6 +268,7 @@ test('已回复、空白和仅有客服消息的会话均可手动生成，重�
   // 切回原会话仍然用尽本轮次数。双方的新消息各自开启一轮。
   await page.locator('.m-kefu-chat').evaluate((node,html)=>{node.innerHTML=html;},chat(answered,rows));
   await frame.locator('.visitor-trigger').filter({hasText:'Guest'+answered}).waitFor();
+  await openReplies(frame);
   await exhausted.waitFor();
   assert.ok(await exhausted.isDisabled());
   await frame.locator('.cs-original').filter({hasText:'only a draft. 3'}).waitFor();
@@ -301,6 +308,7 @@ test('七鱼离线访客的右侧超时提醒不覆盖客服富文本，也不�
   const {frame,page,blocked,calls}=await offlineExtension(t,desk);
   const append=html=>page.locator('.m-chat-pannel-list').evaluate((node,html)=>node.insertAdjacentHTML('beforeend',html),html);
   const queries=async()=>(await calls()).filter(c=>c.path.endsWith('/recommend'));
+  await openReplies(frame);
   await frame.locator('.cs-context').filter({hasText:'1 条来信'}).waitFor();
   await append(tail);
   await frame.locator('.cs-context').filter({hasText:'主动跟进'}).waitFor();
@@ -329,6 +337,7 @@ test('推荐请求失败不扣减本轮次数', {timeout:40000}, async t=>{
   const {frame,blocked,calls,failNext}=await offlineExtension(t,desk);
   const ask=frame.getByRole('button',{name:'获取推荐回复'});
   const quota=frame.locator('.cs-quota');
+  await openReplies(frame);
   await ask.waitFor();
   await quota.waitFor();
   const before=await quota.innerText();

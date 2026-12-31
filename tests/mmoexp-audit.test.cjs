@@ -90,6 +90,7 @@ function panel(options={}) {
 
 test('已核对建议进入可见区域才计展示，隐藏、切页、过期或重复曝光不多计',async()=>{
   const p=panel();
+  await p.click('推荐回复');
   await p.click('获取推荐回复');
   p.expose(0);
   p.document.hidden=true;
@@ -104,6 +105,7 @@ test('已核对建议进入可见区域才计展示，隐藏、切页、过期�
   assert.deepEqual(p.actions(),['shown']);
   for (const opts of [{stale:true},{legacy:true},{config:{offline:true}},{config:{authorized:false}},{}]) {
     const other=panel(opts);
+    await other.click('推荐回复');
     await other.click('获取推荐回复');
     if (!Object.keys(opts).length) other.snapshot({status:'hidden'});
     other.expose();
@@ -113,6 +115,7 @@ test('已核对建议进入可见区域才计展示，隐藏、切页、过期�
 
 test('复制、用作草稿、填入和推荐译文归同一建议，改写草稿后解除归属',async()=>{
   const p=panel({eventFailure:true});
+  await p.click('推荐回复');
   await p.click('获取推荐回复');
   p.expose();
   await p.click('复制回复');
@@ -144,6 +147,7 @@ test('复制、用作草稿、填入和推荐译文归同一建议，改写草�
 test('剪贴板降级、已有草稿、填入失败与迟到结果不计使用',async()=>{
   const options={noClipboard:true,reject:'fillReply'};
   const p=panel(options);
+  await p.click('推荐回复');
   await p.click('获取推荐回复');
   p.expose();
   await p.click('复制回复');

@@ -13,6 +13,7 @@
     sensitive:'内容可能含有敏感信息，请移除后重试或改为人工处理。',
     mismatch:'请求与当前会话不一致，请重新打开会话并核对客户信息。',
     expired:'会话已失效，请重新打开当前会话并核对订单。',
+    conflict:'服务返回了冲突，未提供具体原因。请核对当前会话。',
     busy:'服务繁忙，请稍后重试。',
     auth:'订单服务授权未通过，请联系管理员核对查单权限。',
     network:'暂时无法连接订单服务，请稍后重新打开会话查单。',
@@ -46,15 +47,48 @@
       unavailable:'暂时无法保存反馈，请保留反馈内容，稍后重新提交。'
     }
   };
-  function issue({action,code,status,request_id,message}) {
+  // 后台和面板分别核对操作、错误码和原因。只显示本地文案，不信任服务返回的任意字符串。
+  const conflicts = {
+    'orders/mismatch': {
+      session_email:'本次邮箱与首次查单时的邮箱不同。请核对当前访客的客户资料。',
+      row_invalid:'订单列表中有无法识别的记录。请将诊断信息交给管理员核对中台返回格式。',
+      email_mismatch:'返回的订单中有邮箱缺失或与查询邮箱不一致的记录。请核对下单邮箱。',
+      number_invalid:'有订单的单号缺失或不符合服务端规则。请联系管理员核对单号格式。',
+      id_type:'订单内部 ID 是数字字符串，服务要求整数。请联系管理员核对接口格式。',
+      id_invalid:'订单内部 ID 缺失或无效。请联系管理员核对订单数据。',
+      id_duplicate:'订单列表中有重复的内部 ID。请联系管理员核对重复记录。',
+      number_duplicate:'订单列表中有重复的订单号。请联系管理员核对重复记录。'
+    },
+    'recommend/mismatch': {
+      context_mismatch:'当前推荐使用的订单信息与服务端会话不一致。请重新核对订单。',
+      message_conflict:'同一消息的内容或坐席已变化。请确认当前会话和最新消息。',
+      order_hint:'推荐所引用的订单不在服务端的订单列表中。请重新核对订单。'
+    },
+    'recommend/expired': {
+      session_expired:'服务端找不到当前查单会话。请保存草稿，刷新工作台后重新核对订单。',
+      turn_limit:'本次会话已达到服务端的推荐次数上限。请先人工处理。'
+    }
+  };
+  function issue({action,code,status,request_id,message,reason}) {
     if (typeof action!=='string' || !Object.hasOwn(operations,action)) return null;
     if (typeof code!=='string' || !Object.hasOwn(descriptions,code)) code='unavailable';
     if (!Number.isInteger(status) || status<100 || status>599) status=0;
     if (typeof request_id!=='string' || !uuid.test(request_id) || !/[89ab]/.test(request_id[19]))
       request_id=crypto.randomUUID();
+    const base={action,code,status,request_id};
+    if (status===409) {
+      const known=conflicts[action+'/'+code];
+      if (known && typeof reason==='string' && Object.hasOwn(known,reason))
+        return {...base,reason,message:known[reason]};
+      if (action==='orders' && code==='mismatch')
+        return {...base,message:'无法确认订单归属。服务未提供具体原因，请核对当前访客和下单邮箱。'};
+      if (action==='recommend' && code==='mismatch')
+        return {...base,message:'推荐与当前会话不一致。服务未提供具体原因，请核对最新消息和订单。'};
+      return {...base,message:code==='expired' ? '会话已失效。服务未提供具体原因，请保存草稿后刷新工作台。' : descriptions.conflict};
+    }
     const fallback=specific[action]?.[code] || descriptions[code];
     // 同一错误码可能来自公共网关或具体业务处理器，只接受这两种固定文案。
-    return {action,code,status,request_id,message:message===descriptions[code] ? message : fallback};
+    return {...base,message:message===descriptions[code] ? message : fallback};
   }
   const controls = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff]/u;
   const sensitive = /(?:\b(?:password|passwd|pwd|otp|cvv|pin|2fa|token|secret|bearer|authorization|api[ _-]?key|verification code|backup code)\b|密码|口令|验证码|校验码|备用码|密钥|私钥|令牌|-----BEGIN|(?:sk-|ghp_|csae_)[\w-]{10,})/i;
@@ -117,10 +151,10 @@
     }
     const seen = new Set(), pending = new Map();
     let activeIssue;
-    function showIssue(value) {
+    function showIssue(value,reopen=false) {
       if (!authorized || !value) return;
       const info=issue(value);
-      if (!info || seen.has(info.request_id)) return;
+      if (!info || (!reopen && seen.has(info.request_id))) return;
       seen.add(info.request_id);
       if (seen.size>128) seen.delete(seen.values().next().value);
       // 同一查单结果会随会话快照重复发送。并发失败按功能只保留最新一条。
@@ -129,7 +163,7 @@
     }
     function nextIssue() {
       if (activeIssue || !pending.size) return;
-      const {action,code,status,request_id:id,message}=pending.values().next().value;
+      const {action,code,status,request_id:id,message,reason}=pending.values().next().value;
       pending.delete(action);
       const sheet=activeIssue=el('dialog','usage-dialog issue-dialog');
       sheet.setAttribute('aria-labelledby','issue-title');
@@ -140,20 +174,40 @@
       head.append(mark,title);
       const body=el('div','usage-body'), description=el('p','issue-message',message);
       description.id='issue-message';
-      const fault=status ? 'HTTP '+status+' · '+code : code;
+      const fault=(status ? 'HTTP '+status+' · '+code : code)+(reason ? ' · '+reason : '');
       const ref='编号 '+id.slice(0,4)+'·'+id.slice(4,8);
       const detail=el('p','issue-code');
       detail.append(el('span','',fault),el('span','issue-ref',ref));
       const note=el('p','usage-status');
       note.setAttribute('role','status');
-      body.append(description,detail,
-        el('p','usage-info','反馈仅提交上述错误信息，不附带会话或客户资料。'),note);
+      body.append(description);
+      if (status===409 && action==='orders')
+        body.append(el('p','usage-info issue-retry','切换会话不会重新查单。如需重查，请先保存草稿，再刷新工作台。'));
+      body.append(detail);
+      let summary='【请求报错】'+title.textContent+'\n'+message+'\n'+fault+' · '+ref;
+      if (status===409) {
+        const version=globalThis.chrome?.runtime?.getManifest?.()?.version;
+        if (typeof version==='string' && /^\d{1,5}(?:\.\d{1,5}){0,3}$/.test(version)) {
+          detail.append(el('span','','插件 '+version));
+          summary+=' · 插件 '+version;
+        }
+        const copy=button('复制诊断',async()=>{
+          try {
+            await navigator.clipboard.writeText(summary);
+            note.textContent='已复制诊断信息，未提交反馈。';
+          } catch {
+            note.textContent='无法写入剪贴板，请手动复制上方的错误信息。';
+          }
+        },'issue-copy');
+        head.append(copy);
+      }
+      body.append(el('p','usage-info','反馈仅提交上述错误信息，不附带会话或客户资料。'),note);
       const actions=el('div','usage-actions');
       const close=button('关闭',()=>sheet.close()), report=button('反馈问题',send,'solid');
       actions.append(close,report);
       sheet.append(head,body,actions);
       // 完整请求编号作为现有反馈主键。网络中断后重试也不会产生两条记录。
-      const data=payload({feedback_id:id,text:'【请求报错】'+title.textContent+'\n'+message+'\n'+fault+' · '+ref});
+      const data=payload({feedback_id:id,text:summary});
       async function send() {
         if (report.disabled || activeIssue!==sheet || !sheet.open) return;
         report.disabled=true;
@@ -339,7 +393,7 @@
       sheet.showModal();
       input.focus();
     }
-    return {trigger,showIssue,changed:()=>{
+    return {trigger,showIssue,reviewOrder:authorized ? value=>showIssue(value,true) : null,changed:()=>{
       const data=current()?.data;
       if (!data?.sameSession && !data?.resumed && !data?.updated) pending.clear();
       refresh?.();
